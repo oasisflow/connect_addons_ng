@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from contextlib import ExitStack
 from unittest.mock import patch
+from urllib.parse import parse_qs
 from xml.etree import ElementTree
 
 from odoo.exceptions import ValidationError
@@ -41,14 +42,16 @@ class TestSalespersonRouting(TelnyxTestCommon):
         return ElementTree.fromstring(str(self.flow.render(request=request)))
 
     def _assert_rings(self, response, user):
-        self.assertEqual([sip.text for sip in response.findall('Dial/Sip')], [
-            user._telnyx_credential_uri(user.telnyx_client_username),
-        ])
+        targets = response.findall('Dial/Sip')
+        self.assertEqual(len(targets), 1)
+        uri, _, query = targets[0].text.partition('?')
+        self.assertEqual(uri, user._telnyx_credential_uri(user.telnyx_client_username))
+        return parse_qs(query)
 
     def test_routes_matching_caller_to_assigned_salesperson(self):
         self.flow.gather_input = True
         response = self._render(From=self.number)
-        self._assert_rings(response, self.salesperson)
+        self.assertEqual(self._assert_rings(response, self.salesperson), {'X-From': [self.number]})
         self.assertEqual([element.tag for element in response], ['Dial'])
         dial = response.find('Dial')
         self.assertEqual(dial.get('record'), 'record-from-answer-dual')
@@ -65,7 +68,7 @@ class TestSalespersonRouting(TelnyxTestCommon):
                 response = ElementTree.fromstring(str(self.flow._on_salesperson_call_action(
                     self.flow.id, {'DialCallStatus': status, 'CallStatus': 'in-progress', 'From': self.number},
                 )))
-                self._assert_rings(response, self.fallback)
+                self.assertEqual(self._assert_rings(response, self.fallback), {'X-From': [self.number]})
                 self.assertEqual([element.tag for element in response], ['Gather', 'Dial'])
                 self.assertEqual(response.findtext('Gather/Say'), self.flow.prompt_message)
                 self.assertEqual(response.find('Dial').get('callerId'), self.number)
@@ -105,7 +108,7 @@ class TestSalespersonRouting(TelnyxTestCommon):
 
     def test_uses_ring_users_when_disabled_or_no_match(self):
         self._assert_rings(self._render(Caller='+12025550118'), self.fallback)
-        self._assert_rings(self._render(Caller='anonymous'), self.fallback)
+        self.assertEqual(self._assert_rings(self._render(Caller='anonymous'), self.fallback), {})
         self.flow.route_to_salesperson = False
         self._assert_rings(self._render(Caller=self.number), self.fallback)
 

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import logging
+import re
 from urllib.parse import urljoin
 from odoo import fields, models, api
 from odoo.addons.connect.models.res_partner import strip_number
@@ -147,8 +148,12 @@ class CallFlow(models.Model):
             ('user.share', '=', False),
         ], limit=1)
 
-    def _get_ring_uris(self, users):
+    def _get_ring_uris(self, users, caller_id):
         uris = []
+        # The WebRTC SDK may strip the leading '+' from its caller number.
+        client_headers = []
+        if re.fullmatch(r'\+[1-9][0-9]{1,14}', caller_id or ''):
+            client_headers.append(('X-From', caller_id))
         user_callflows = self.env['connect.telnyx.user_callflow'].sudo()
         for user in users:
             callflows = user_callflows.search([
@@ -157,10 +162,12 @@ class CallFlow(models.Model):
             for callflow in callflows:
                 if callflow.callflow_type == 'sip':
                     username = user.telnyx_sip_username
+                    headers = None
                 else:
                     username = user.telnyx_client_username
+                    headers = client_headers
                 if username:
-                    uris.append(user._telnyx_credential_uri(username))
+                    uris.append(user._telnyx_credential_uri(username, headers))
         return uris
 
     def render(self, request=None, params=None):
@@ -169,7 +176,7 @@ class CallFlow(models.Model):
         invalid_input = (params or {}).get('invalid_input')
         if not invalid_input:
             caller_id = request.get('Caller') or request.get('From')
-            uris = self._get_ring_uris(self._get_assigned_salesperson(caller_id))
+            uris = self._get_ring_uris(self._get_assigned_salesperson(caller_id), caller_id)
             if uris:
                 api_url = self.env['connect.settings'].sudo().get_param('api_url')
                 response = VoiceResponse()
@@ -213,9 +220,9 @@ class CallFlow(models.Model):
             response.append(gather)
         elif self.prompt_message:
             self.get_prompt_message(response)
-        uris = self._get_ring_uris(self.ring_users)
+        caller_id = request.get('Caller') or request.get('From')
+        uris = self._get_ring_uris(self.ring_users, caller_id)
         if uris:
-            caller_id = request.get('Caller') or request.get('From')
             if caller_id and caller_id.startswith('sip:'):
                 caller_id = self.env['connect.telnyx.outgoing_callerid'].sudo().search(
                     [('is_default', '=', True)], limit=1).number
