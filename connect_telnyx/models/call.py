@@ -4,6 +4,7 @@ import logging
 from datetime import timedelta
 
 from odoo import fields, models, api
+from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.call import CALL_END_STATUSES
@@ -395,15 +396,16 @@ class Call(models.Model):
         if not isinstance(messages, list):
             messages = []
         if summary is None:
-            insights_response = settings._telnyx_api_request(
-                'GET',
-                'ai/conversations/{}/conversations-insights'.format(
-                    conversation_id),
-            )
-            insights = insights_response.get('data', insights_response)
-            summary = self._telnyx_ai_summary(
-                insights if isinstance(insights, list) else []
-            )
+            try:
+                insights_response = settings._telnyx_api_request(
+                    'GET',
+                    'ai/conversations/{}/conversations-insights'.format(conversation_id),
+                )
+            except ValidationError:
+                logger.warning('Could not fetch Telnyx insights for conversation %s', conversation_id)
+            else:
+                insights = insights_response.get('data', insights_response)
+                summary = self._telnyx_ai_summary(insights if isinstance(insights, list) else [])
         transcript = self._telnyx_ai_transcript(messages)
         channel = call.channels.filtered(
             lambda rec: rec.sid == metadata.get('call_control_id'))[:1]
@@ -419,7 +421,6 @@ class Call(models.Model):
             'status': 'completed',
             'transcript': transcript,
             'summary': summary or '',
-            'transcription_pending': False,
         }
         recording = self.env['connect.recording'].sudo().search(
             [('sid', '=', conversation_id), ('source', '=', 'telnyx-ai')],
@@ -437,11 +438,24 @@ class Call(models.Model):
             if not transcript or transcript == recording.transcript:
                 vals.pop('transcript')
             if 'summary' in vals or 'transcript' in vals:
+                vals['transcription_error'] = False
+                if 'summary' in vals:
+                    vals['transcription_pending'] = False
                 recording.with_context(skip_transcription=True).write(vals)
         else:
             recording = self.env['connect.recording'].sudo().with_context(
                 skip_transcription=True
             ).create(vals)
+        if (
+            call.status in CALL_END_STATUSES
+            and not recording.summary
+            and not recording.transcription_pending
+            and not recording.transcription_error
+            and recording._is_summarizable(recording.transcript)
+            and settings.sudo().get_param('transcript_calls')
+            and settings.sudo().get_param('openai_api_key')
+        ):
+            recording.transcription_pending = True
         call_control_id = metadata.get('call_control_id') or channel.sid
         try:
             recording.telnyx_attach_ai_audio(call_control_id)

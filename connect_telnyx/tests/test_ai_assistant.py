@@ -939,3 +939,66 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
         self.assertFalse(recording.media_url)
         self.assertFalse(recording.transcription_pending)
         self.assertFalse(recording.transcription_error)
+
+    def test_telnyx_transcript_queues_summary_without_transcribing_audio(self):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('transcript_calls', False)
+        settings.set_param('openai_api_key', 'test-openai-key')
+        settings.set_param('delete_recording_after_transcription', True)
+        Recording = self.env['connect.recording']
+        Recording.search([('transcription_pending', '=', True)]).transcription_pending = False
+
+        conversation = {'id': 'conversation-summary-only'}
+        call = self.env['connect.call'].create({
+            'telnyx_ai_conversation_id': conversation['id'],
+            'status': 'completed',
+            'direction': 'incoming',
+        })
+        supplied_text = 'Could you send me the updated delivery schedule for my order?'
+
+        def api_response(_settings, _method, path, **kwargs):
+            if path.endswith('/messages'):
+                return {'data': [{'role': 'user', 'text': supplied_text}]}
+            if path.endswith('/conversations-insights'):
+                raise ValidationError('Insights are unavailable.')
+            self.fail(f'Unexpected Telnyx API path: {path}')
+
+        client = MagicMock()
+        client.chat.completions.create.return_value.choices[0].message.content = 'Delivery schedule requested.'
+        with patch.object(Settings, '_telnyx_api_request', autospec=True, side_effect=api_response), \
+                patch.object(CoreSettings, 'get_openai_client', autospec=True, return_value=client), \
+                patch.object(type(self.env.cr), 'commit'):
+            recording = call._telnyx_sync_ai_conversation(conversation)
+            self.assertFalse(recording.transcription_pending)
+            self.assertEqual(recording.transcript, f'USER: {supplied_text}')
+            settings.set_param('transcript_calls', True)
+            call._telnyx_sync_ai_conversation(conversation)
+            self.assertTrue(recording.transcription_pending)
+            client.chat.completions.create.assert_not_called()
+
+            Recording._cron_transcribe_recordings()
+            self.assertIn('Delivery schedule requested.', call.summary)
+            self.assertEqual(recording.transcript, f'USER: {supplied_text}')
+            self.assertFalse(recording.transcription_pending)
+            self.assertFalse(recording.transcription_price)
+            self.assertFalse(recording.transcription_error)
+            self.assertEqual(client.chat.completions.create.call_args.kwargs['messages'][-1]['content'],
+                             recording.transcript)
+
+            recording.get_transcript()
+            call._telnyx_sync_ai_conversation(conversation)
+            self.assertFalse(recording.transcription_pending)
+            client.chat.completions.create.assert_called_once()
+            client.audio.transcriptions.create.assert_not_called()
+
+            call._telnyx_sync_ai_conversation(conversation, summary='Summary supplied by Telnyx.')
+            self.assertIn('Summary supplied by Telnyx.', call.summary)
+
+    def test_manual_transcription_does_not_download_audio_for_pending_telnyx_transcript(self):
+        recording = self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'source': 'telnyx-ai',
+            'media_url': 'https://example.test/telnyx-ai.mp3',
+        })
+        with patch.object(CoreSettings, 'get_openai_client', autospec=True) as get_client:
+            self.assertFalse(recording.get_transcript())
+        get_client.assert_not_called()
