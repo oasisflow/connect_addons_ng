@@ -49,8 +49,46 @@ class TestSalespersonRouting(TelnyxTestCommon):
         self.flow.gather_input = True
         response = self._render(From=self.number)
         self._assert_rings(response, self.salesperson)
-        self.assertEqual([element.tag for element in response], ['Gather', 'Dial'])
-        self.assertEqual(response.find('Dial').get('record'), 'record-from-answer-dual')
+        self.assertEqual([element.tag for element in response], ['Dial'])
+        dial = response.find('Dial')
+        self.assertEqual(dial.get('record'), 'record-from-answer-dual')
+        self.assertEqual(dial.get('answerOnBridge'), 'true')
+        self.assertEqual(
+            dial.get('action'),
+            f'https://odoo.example.test/telnyx/webhook/callflow/{self.flow.id}/salesperson_action',
+        )
+
+    def test_failed_salesperson_dial_resumes_prompt_and_ring_users(self):
+        self.flow.gather_input = True
+        for status in ('busy', 'no-answer', 'failed', 'canceled'):
+            with self.subTest(status=status):
+                response = ElementTree.fromstring(str(self.flow._on_salesperson_call_action(
+                    self.flow.id, {'DialCallStatus': status, 'CallStatus': 'completed', 'From': self.number},
+                )))
+                self._assert_rings(response, self.fallback)
+                self.assertEqual([element.tag for element in response], ['Gather', 'Dial'])
+                self.assertEqual(response.findtext('Gather/Say'), self.flow.prompt_message)
+                self.assertEqual(response.find('Dial').get('callerId'), self.number)
+                self.assertEqual(
+                    response.find('Dial').get('action'),
+                    'https://odoo.example.test/telnyx/webhook/connect.telnyx.callflow/'
+                    f'call_action/{self.flow.id}',
+                )
+
+    def test_completed_salesperson_dial_hangs_up_silently(self):
+        response = ElementTree.fromstring(str(self.flow._on_salesperson_call_action(
+            self.flow.id, {'DialCallStatus': 'completed', 'CallStatus': 'in-progress'},
+        )))
+        self.assertEqual([element.tag for element in response], ['Hangup'])
+
+    def test_invalid_ivr_input_does_not_retry_salesperson(self):
+        self.flow.gather_input = True
+        response = ElementTree.fromstring(str(self.flow.gather_action(
+            self.flow.id, {'Digits': '9', 'Caller': self.number},
+        )))
+        self._assert_rings(response, self.fallback)
+        self.assertEqual(response.findtext('Say'), self.flow.invalid_input_message)
+        self.assertEqual(response.findtext('Gather/Say'), self.flow.prompt_message)
 
     def test_uses_ring_users_when_disabled_or_no_match(self):
         self._assert_rings(self._render(Caller='+12025550118'), self.fallback)
@@ -67,7 +105,10 @@ class TestSalespersonRouting(TelnyxTestCommon):
 
     def test_uses_ring_users_when_salesperson_is_not_dialable(self):
         self.salesperson.with_context(no_telnyx_create=True).telnyx_client_username = False
-        self._assert_rings(self._render(Caller=self.number), self.fallback)
+        response = self._render(Caller=self.number)
+        self._assert_rings(response, self.fallback)
+        self.assertEqual([element.tag for element in response], ['Say', 'Dial'])
+        self.assertEqual(response.findtext('Say'), self.flow.prompt_message)
 
     def test_routes_matching_contact_in_another_company(self):
         self.partner.company_id = self.other_company

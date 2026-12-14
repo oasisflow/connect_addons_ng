@@ -92,6 +92,11 @@ heard voicemail after an answered call.
 5. Missing or unknown results fail closed with `<Hangup/>` instead of starting
    another destination or voicemail.
 
+The call flow’s salesperson Dial uses these same status rules. Its signed
+`salesperson_action` callback resumes the configured call-flow prompt and IVR
+after an explicit failure. It enters the standard flow directly so an
+unanswered salesperson attempt cannot repeat before the prompt.
+
 ## Decision 5 — One caller resolution for routing, caller ID and recording (2026-08-16)
 
 Web-phone calls enter the routing TeXML application as an inbound SIP leg, and

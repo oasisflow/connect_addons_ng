@@ -11,15 +11,9 @@ from odoo.exceptions import ValidationError
 from odoo.addons.connect.models.settings import debug
 from .settings import TELNYX_SYSTEM_VOICE_DEFAULT, format_connect_response
 from .texml_response import Dial, VoiceResponse, pretty_xml
+from .utils import FAILED_DIAL_STATUSES
 
 logger = logging.getLogger(__name__)
-
-FAILED_DIAL_STATUSES = frozenset({
-    'busy',
-    'canceled',
-    'failed',
-    'no-answer',
-})
 
 
 class User(models.Model):

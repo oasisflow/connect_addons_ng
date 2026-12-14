@@ -439,12 +439,14 @@ The TeXML builder renders Gather, Say, Dial, and Record. The optional `voice`
 field overrides System Voice. The language list is the shared BCP-47 copy.
 Ring users dial the users' credential SIP URIs.
 
-The `route_to_salesperson` checkbox enables caller-based routing at the ring
-step. Match the incoming phone against contacts and require a single match.
-Use that contact's assigned salesperson when they are an active internal user
-with a dialable Telnyx credential.
-Otherwise use `ring_users`. The normal callflow Dial action handles voicemail
-after an unsuccessful ring.
+The `route_to_salesperson` checkbox prioritizes the assigned salesperson
+before the prompt. Match the incoming phone against contacts and require a
+single match and an active internal salesperson with a dialable Telnyx
+credential. The initial [TeXML Dial](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/dial/index)
+uses `answerOnBridge` so an unanswered inbound leg can keep ringing.
+An unavailable destination or a failed Dial continues through the configured
+prompt, IVR, and `ring_users`. The ring group's Dial action still handles
+voicemail after an unsuccessful ring.
 
 ### exten.py - `connect.telnyx.exten`
 
@@ -551,6 +553,7 @@ error is played into a remaining live leg (ADR-053).
 | `/telnyx/webhook/callstatus` | Call status callback |
 | `/telnyx/webhook/number` | Inbound call to a number |
 | `/telnyx/webhook/callflow/<id>/gather` | Callflow gather result |
+| `/telnyx/webhook/callflow/<id>/salesperson_action` | Continue the standard call flow after a failed salesperson Dial |
 | `/telnyx/webhook/vm_recordingstatus` | Voicemail recording callback |
 | `/telnyx/webhook/<model>/call_action/<id>` | Dial action (dispatches to `telnyx_on_call_action` for `connect.user`) |
 | `/telnyx/webhook/recordingstatus` | Recording status callback |

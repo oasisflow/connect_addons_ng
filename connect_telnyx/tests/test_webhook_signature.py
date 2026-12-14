@@ -36,6 +36,11 @@ class TestTelnyxWebhookSignature(HttpCase):
             no_clear_cache=True, no_telnyx_create=True).create({
                 'user': odoo_user.id,
             })
+        cls.callflow = cls.env['connect.telnyx.callflow'].create({
+            'name': 'Signed salesperson fallback',
+            'prompt_message': 'Welcome to the fallback call flow.',
+            'route_to_salesperson': True,
+        })
 
     def _post_body(self, path, body, sign=True):
         body = body.encode() if isinstance(body, str) else body
@@ -104,6 +109,7 @@ class TestTelnyxWebhookSignature(HttpCase):
             '/telnyx/webhook/connect.user/call_action/{}'.format(
                 self.connect_user.id),
             '/telnyx/webhook/callaction',
+            f'/telnyx/webhook/callflow/{self.callflow.id}/salesperson_action',
         ]
         for path in paths:
             with self.subTest(path=path):
@@ -113,6 +119,14 @@ class TestTelnyxWebhookSignature(HttpCase):
                 self.assertIn('<Hangup', response.text)
                 self.assertNotIn('<Say', response.text)
                 self.assertNotIn('Invalid Telnyx request', response.text)
+
+    def test_signed_salesperson_dial_failure_returns_the_prompt(self):
+        response = self._post_body(
+            f'/telnyx/webhook/callflow/{self.callflow.id}/salesperson_action',
+            urlencode({'DialCallStatus': 'no-answer', 'From': '+12025550117'}),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(self.callflow.prompt_message, response.text)
 
     def test_rejected_call_status_returns_an_empty_body(self):
         """A handler must return a response body; returning False made

@@ -88,6 +88,15 @@ class ConnectTelnyxController(Controller):
         res = callflow.gather_action(flow_id, kw)
         return self._texml_response(res)
 
+    @route('/telnyx/webhook/callflow/<int:flow_id>/salesperson_action', methods=['POST'],
+           type='http', auth='public', csrf=False, readonly=False)
+    def salesperson_action_webhook(self, flow_id, **kw):
+        if not self.check_signature():
+            return '<Response><Hangup/></Response>'
+        callflow = request.env['connect.telnyx.callflow'].with_user(
+            request.env.ref('connect.user_connect_webhook'))
+        return self._texml_response(callflow._on_salesperson_call_action(flow_id, kw))
+
     @route('/telnyx/webhook/vm_recordingstatus', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)
     def vm_recording_status_webhook(self, **kw):
         if not self.check_signature():

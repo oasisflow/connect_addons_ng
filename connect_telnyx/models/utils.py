@@ -4,6 +4,7 @@ from odoo.addons.connect.models.res_partner import format_number
 
 
 REDACTED = '[redacted]'
+FAILED_DIAL_STATUSES = frozenset({'busy', 'canceled', 'failed', 'no-answer'})
 
 
 def redact_telnyx_debug_payload(payload):

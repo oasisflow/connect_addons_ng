@@ -23,11 +23,10 @@ Open **Connect > Telnyx > Call Flows** and check **Route to Salesperson** on the
 contact's **Salesperson** to an active internal user with a configured Telnyx
 SIP or Web Phone.
 
-An IVR choice still routes to its configured destination. When the call flow
-reaches the ring step, it rings the salesperson if the match and phone are
-available. Otherwise it uses **Ring Users**. If the salesperson is rung and
-doesn't answer, the call follows the flow's voicemail settings. Clear the
-checkbox to disable salesperson routing for the flow.
+The flow tries the salesperson before playing its prompt. If there is no
+eligible salesperson, or their phone is busy, unreachable, or unanswered,
+the flow plays its configured prompt and continues through the usual IVR and
+ring group. Clear the checkbox to use the standard flow for every caller.
 
 ## AI Voice Assistants
 
