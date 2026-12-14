@@ -20,17 +20,17 @@ class TestSalespersonRouting(TelnyxTestCommon):
         super().setUpClass()
         cls.salesperson = cls._create_web_phone_user('assigned_salesperson')
         cls.fallback = cls._create_web_phone_user('fallback_salesperson')
-        cls.company = cls.salesperson.user.company_id
+        cls.other_company = cls.env['res.company'].create({'name': 'Other sales company'})
         cls.number = '+12025550117'
         cls.partner = cls.env['res.partner'].create({
             'name': 'Telnyx sales contact',
             'phone': cls.number,
-            'company_id': cls.company.id,
+            'company_id': cls.salesperson.user.company_id.id,
             'user_id': cls.salesperson.user.id,
         })
         cls.flow = cls.env['connect.telnyx.callflow'].create({
             'name': 'Sales routing',
-            'salesperson_company_id': cls.company.id,
+            'route_to_salesperson': True,
             'ring_users': [(4, cls.fallback.id)],
             'record_calls': True,
             'voicemail_enabled': True,
@@ -55,21 +55,23 @@ class TestSalespersonRouting(TelnyxTestCommon):
     def test_uses_ring_users_when_disabled_or_no_match(self):
         self._assert_rings(self._render(Caller='+12025550118'), self.fallback)
         self._assert_rings(self._render(Caller='anonymous'), self.fallback)
-        self.flow.salesperson_company_id = False
+        self.flow.route_to_salesperson = False
         self._assert_rings(self._render(Caller=self.number), self.fallback)
 
-    def test_uses_ring_users_when_matching_contact_is_ambiguous(self):
-        self.partner.copy({'name': 'Second contact sharing this number'})
+    def test_uses_ring_users_when_two_companies_have_matching_contacts(self):
+        self.partner.copy({
+            'name': 'Second contact sharing this number',
+            'company_id': self.other_company.id,
+        })
         self._assert_rings(self._render(Caller=self.number), self.fallback)
 
     def test_uses_ring_users_when_salesperson_is_not_dialable(self):
         self.salesperson.with_context(no_telnyx_create=True).telnyx_client_username = False
         self._assert_rings(self._render(Caller=self.number), self.fallback)
 
-    def test_other_company_contact_is_outside_the_lookup(self):
-        company = self.env['res.company'].create({'name': 'Other sales company'})
-        self.partner.company_id = company
-        self._assert_rings(self._render(Caller=self.number), self.fallback)
+    def test_routes_matching_contact_in_another_company(self):
+        self.partner.company_id = self.other_company
+        self._assert_rings(self._render(Caller=self.number), self.salesperson)
 
     def test_no_answer_keeps_callflow_voicemail(self):
         response = ElementTree.fromstring(str(self.flow.on_call_action(

@@ -43,10 +43,10 @@ class CallFlow(models.Model):
     invalid_input_message = fields.Text(default='We received wrong input. Please try again!')
     gather_digits = fields.Integer(required=True, default=1)
     choices = fields.One2many('connect.telnyx.callflow_choice', 'callflow')
-    salesperson_company_id = fields.Many2one(
-        'res.company', string='Route to Salesperson for Company', ondelete='set null',
+    route_to_salesperson = fields.Boolean(
+        string='Route to Salesperson',
         help='Ring the assigned salesperson when the caller matches a single contact '
-             'in this company or a shared contact. Leave empty to use Ring Users for all callers.')
+             'and the salesperson has a Telnyx phone.')
     ring_users = fields.Many2many('connect.user')
     record_calls = fields.Boolean()
     voicemail_prompt = fields.Text(
@@ -130,14 +130,14 @@ class CallFlow(models.Model):
         return None
 
     def _get_assigned_salesperson(self, caller_id):
-        company = self.salesperson_company_id
-        digits = strip_number(caller_id or '')
         users = self.env['connect.user'].sudo()
-        if not company or len(digits) < 3 or not digits.isascii() or not digits.isdigit():
+        if not self.route_to_salesperson:
+            return users
+        digits = strip_number(caller_id or '')
+        if len(digits) < 3 or not digits.isascii() or not digits.isdigit():
             return users
         partners = find_partner_matches(
-            self.env['res.partner'].sudo(), caller_id, company.sudo().country_id.code,
-            domain=[('company_id', 'in', [False, company.id])],
+            self.env['res.partner'].sudo(), caller_id, self.env.company.country_id.code,
         )
         if len(partners) != 1 or not partners.user_id:
             return users
@@ -145,7 +145,6 @@ class CallFlow(models.Model):
             ('user', '=', partners.user_id.id),
             ('user.active', '=', True),
             ('user.share', '=', False),
-            ('user.company_ids', 'in', [company.id]),
         ], limit=1)
 
     def _get_ring_uris(self, users):

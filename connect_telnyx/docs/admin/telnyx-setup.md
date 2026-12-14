@@ -18,17 +18,16 @@ To disable the key on the provider account, revoke it in the Telnyx portal.
 
 ## Route callers to their assigned salesperson
 
-Open **Connect > Telnyx > Call Flows** and select **Route to Salesperson for
-Company** on the **Ring Users** tab. The caller's phone number must match one
-contact belonging to the selected company or shared across companies. Set the
-contact's **Salesperson** to an active internal user with access to that company
-and a configured Telnyx SIP or Web Phone.
+Open **Connect > Telnyx > Call Flows** and check **Route to Salesperson** on the
+**Ring Users** tab. The caller's phone number must match one contact. Set that
+contact's **Salesperson** to an active internal user with a configured Telnyx
+SIP or Web Phone.
 
 An IVR choice still routes to its configured destination. When the call flow
 reaches the ring step, it rings the salesperson if the match and phone are
 available. Otherwise it uses **Ring Users**. If the salesperson is rung and
-doesn't answer, the call follows the flow's voicemail settings. Leave the
-company field empty to disable salesperson routing for the flow.
+doesn't answer, the call follows the flow's voicemail settings. Clear the
+checkbox to disable salesperson routing for the flow.
 
 ## AI Voice Assistants
 

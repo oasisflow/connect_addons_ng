@@ -65,7 +65,7 @@
                         </page>
                         <page name="ring_users" string="Ring Users">
                             <group>
-                                <field name="salesperson_company_id" options="{'no_create': True}"/>
+                                <field name="route_to_salesperson"/>
                             </group>
                             <field name="ring_users">
                                 <list>

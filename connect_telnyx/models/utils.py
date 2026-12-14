@@ -28,12 +28,11 @@ def format_telnyx_debug_payload(payload):
     return json.dumps(redact_telnyx_debug_payload(payload), indent=2)
 
 
-def find_partner_matches(partners, phone, country, domain=None):
-    domain = domain or []
-    found = partners.search(domain + [('phone_mobile_search', '=', phone)])
+def find_partner_matches(partners, phone, country):
+    found = partners.search([('phone_mobile_search', '=', phone)])
     normalized = format_number(partners, phone, country)
     if normalized and normalized != phone:
-        found |= partners.search(domain + [('phone_mobile_search', '=', normalized)])
+        found |= partners.search([('phone_mobile_search', '=', normalized)])
     if normalized and 'phone_sanitized' in partners._fields:
-        found |= partners.search(domain + [('phone_sanitized', '=', normalized)])
+        found |= partners.search([('phone_sanitized', '=', normalized)])
     return found

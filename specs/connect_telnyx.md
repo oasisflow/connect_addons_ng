@@ -439,10 +439,10 @@ The TeXML builder renders Gather, Say, Dial, and Record. The optional `voice`
 field overrides System Voice. The language list is the shared BCP-47 copy.
 Ring users dial the users' credential SIP URIs.
 
-Optional `salesperson_company_id` enables caller-based routing at the ring
-step. Match the incoming phone against company and shared contacts and require
-a single match. Use that contact's assigned salesperson when they are an
-active internal user in the selected company with a dialable Telnyx credential.
+The `route_to_salesperson` checkbox enables caller-based routing at the ring
+step. Match the incoming phone against contacts and require a single match.
+Use that contact's assigned salesperson when they are an active internal user
+with a dialable Telnyx credential.
 Otherwise use `ring_users`. The normal callflow Dial action handles voicemail
 after an unsuccessful ring.
 
