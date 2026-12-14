@@ -63,7 +63,7 @@ class TestSalespersonRouting(TelnyxTestCommon):
         for status in ('busy', 'no-answer', 'failed', 'canceled'):
             with self.subTest(status=status):
                 response = ElementTree.fromstring(str(self.flow._on_salesperson_call_action(
-                    self.flow.id, {'DialCallStatus': status, 'CallStatus': 'completed', 'From': self.number},
+                    self.flow.id, {'DialCallStatus': status, 'CallStatus': 'in-progress', 'From': self.number},
                 )))
                 self._assert_rings(response, self.fallback)
                 self.assertEqual([element.tag for element in response], ['Gather', 'Dial'])
@@ -80,6 +80,19 @@ class TestSalespersonRouting(TelnyxTestCommon):
             self.flow.id, {'DialCallStatus': 'completed', 'CallStatus': 'in-progress'},
         )))
         self.assertEqual([element.tag for element in response], ['Hangup'])
+
+    def test_caller_hangup_skips_fallback_after_an_unanswered_dial(self):
+        self.flow.gather_input = True
+        for parent_status in ('completed', 'canceled'):
+            with self.subTest(parent_status=parent_status):
+                response = ElementTree.fromstring(str(self.flow._on_salesperson_call_action(
+                    self.flow.id, {
+                        'CallStatus': parent_status,
+                        'DialCallStatus': 'no-answer',
+                        'From': self.number,
+                    },
+                )))
+                self.assertEqual([element.tag for element in response], ['Hangup'])
 
     def test_invalid_ivr_input_does_not_retry_salesperson(self):
         self.flow.gather_input = True

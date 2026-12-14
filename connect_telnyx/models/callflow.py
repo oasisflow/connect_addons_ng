@@ -244,8 +244,11 @@ class CallFlow(models.Model):
 
     @api.model
     def _on_salesperson_call_action(self, flow_id, request):
-        dial_status = request.get('DialCallStatus') or request.get('CallStatus')
-        if dial_status in FAILED_DIAL_STATUSES:
+        parent_status = request.get('CallStatus')
+        dial_status = request.get('DialCallStatus') or parent_status
+        # A caller hanging up can leave the salesperson leg marked no-answer.
+        # Resume the IVR only while the caller leg can still continue.
+        if parent_status not in ('completed', 'canceled') and dial_status in FAILED_DIAL_STATUSES:
             callflow = self.sudo().browse(flow_id).exists()
             if callflow:
                 return callflow._render_standard_flow(request)

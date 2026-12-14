@@ -123,10 +123,21 @@ class TestTelnyxWebhookSignature(HttpCase):
     def test_signed_salesperson_dial_failure_returns_the_prompt(self):
         response = self._post_body(
             f'/telnyx/webhook/callflow/{self.callflow.id}/salesperson_action',
-            urlencode({'DialCallStatus': 'no-answer', 'From': '+12025550117'}),
+            urlencode({'CallStatus': 'in-progress', 'DialCallStatus': 'no-answer', 'From': '+12025550117'}),
         )
         self.assertEqual(response.status_code, 200)
         self.assertIn(self.callflow.prompt_message, response.text)
+
+    def test_signed_salesperson_dial_failure_after_caller_hangup_only_hangs_up(self):
+        response = self._post_body(
+            f'/telnyx/webhook/callflow/{self.callflow.id}/salesperson_action',
+            urlencode({'CallStatus': 'completed', 'DialCallStatus': 'no-answer', 'From': '+12025550117'}),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('<Hangup', response.text)
+        for verb in ('Say', 'Gather', 'Dial', 'Record'):
+            with self.subTest(verb=verb):
+                self.assertNotIn(f'<{verb}', response.text)
 
     def test_rejected_call_status_returns_an_empty_body(self):
         """A handler must return a response body; returning False made

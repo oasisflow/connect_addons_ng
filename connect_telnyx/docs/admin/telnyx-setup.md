@@ -26,7 +26,8 @@ SIP or Web Phone.
 The flow tries the salesperson before playing its prompt. If there is no
 eligible salesperson, or their phone is busy, unreachable, or unanswered,
 the flow plays its configured prompt and continues through the usual IVR and
-ring group. Clear the checkbox to use the standard flow for every caller.
+ring group. If the caller hangs up during the attempt, the flow ends there.
+Clear the checkbox to use the standard flow for every caller.
 
 ## AI Voice Assistants
 

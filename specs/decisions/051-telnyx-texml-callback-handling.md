@@ -92,10 +92,13 @@ heard voicemail after an answered call.
 5. Missing or unknown results fail closed with `<Hangup/>` instead of starting
    another destination or voicemail.
 
-The call flow’s salesperson Dial uses these same status rules. Its signed
-`salesperson_action` callback resumes the configured call-flow prompt and IVR
-after an explicit failure. It enters the standard flow directly so an
-unanswered salesperson attempt cannot repeat before the prompt.
+The call flow’s signed `salesperson_action` callback first checks whether the
+caller leg has ended. Telnyx can report `CallStatus=completed` for the caller
+leg and `DialCallStatus=no-answer` for the salesperson leg when the caller
+hangs up while the phone is ringing. A completed or canceled caller leg
+returns `<Hangup/>`. For a caller leg that can continue, an explicit dial
+failure enters the standard flow directly so the salesperson attempt cannot
+repeat before the prompt.
 
 ## Decision 5 — One caller resolution for routing, caller ID and recording (2026-08-16)
 
