@@ -435,10 +435,16 @@ constraint — copy of Twilio/FS, fix all three), `friendly_name`,
 
 ### callflow.py - `connect.telnyx.callflow` + `_choice`
 
-Full copy of the Twilio callflow (Gather/Say/Dial/Record rendering via
-the TeXML builder); optional `voice` overrides System Voice, otherwise the
-callflow follows the global setting; language list is the shared BCP-47 copy.
+The TeXML builder renders Gather, Say, Dial, and Record. The optional `voice`
+field overrides System Voice. The language list is the shared BCP-47 copy.
 Ring users dial the users' credential SIP URIs.
+
+Optional `salesperson_company_id` enables caller-based routing at the ring
+step. Match the incoming phone against company and shared contacts and require
+a single match. Use that contact's assigned salesperson when they are an
+active internal user in the selected company with a dialable Telnyx credential.
+Otherwise use `ring_users`. The normal callflow Dial action handles voicemail
+after an unsuccessful ring.
 
 ### exten.py - `connect.telnyx.exten`
 

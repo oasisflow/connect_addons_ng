@@ -9,13 +9,13 @@ from markupsafe import escape
 
 from odoo import api, fields, models, release
 from odoo.exceptions import AccessError, ValidationError
-from odoo.addons.connect.models.res_partner import format_number
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
 from .settings import (
     DEFAULT_AI_SUMMARY_INSTRUCTIONS, TELNYX_PROVIDER_LABELS)
 from .texml_response import Connect, VoiceResponse
+from .utils import find_partner_matches
 
 logger = logging.getLogger(__name__)
 
@@ -1235,14 +1235,7 @@ class TelnyxAIAssistant(models.Model):
         Partner = self.env["res.partner"].sudo()
         if not phone:
             return Partner, 0
-        found = Partner.search([("phone_mobile_search", "=", phone)])
-        country = self.env.company.country_id.code
-        normalized = format_number(Partner, phone, country)
-        if normalized and normalized != phone:
-            found |= Partner.search([
-                ("phone_mobile_search", "=", normalized)])
-        if normalized and "phone_sanitized" in Partner._fields:
-            found |= Partner.search([("phone_sanitized", "=", normalized)])
+        found = find_partner_matches(Partner, phone, self.env.company.country_id.code)
         return (found if len(found) == 1 else Partner), len(found)
 
     def _language_values(self, partner=None):

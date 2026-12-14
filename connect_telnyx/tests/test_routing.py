@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from contextlib import ExitStack
 from unittest.mock import patch
+from xml.etree import ElementTree
 
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
@@ -9,6 +10,72 @@ from odoo.addons.connect.models.settings import Settings as CoreSettings
 from odoo.addons.connect_telnyx.models.settings import Settings
 
 from .common import TelnyxTestCommon
+
+
+@tagged('post_install', '-at_install')
+class TestSalespersonRouting(TelnyxTestCommon):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.salesperson = cls._create_web_phone_user('assigned_salesperson')
+        cls.fallback = cls._create_web_phone_user('fallback_salesperson')
+        cls.company = cls.salesperson.user.company_id
+        cls.number = '+12025550117'
+        cls.partner = cls.env['res.partner'].create({
+            'name': 'Telnyx sales contact',
+            'phone': cls.number,
+            'company_id': cls.company.id,
+            'user_id': cls.salesperson.user.id,
+        })
+        cls.flow = cls.env['connect.telnyx.callflow'].create({
+            'name': 'Sales routing',
+            'salesperson_company_id': cls.company.id,
+            'ring_users': [(4, cls.fallback.id)],
+            'record_calls': True,
+            'voicemail_enabled': True,
+            'voicemail_prompt': 'Please leave a message.',
+        })
+
+    def _render(self, **request):
+        return ElementTree.fromstring(str(self.flow.render(request=request)))
+
+    def _assert_rings(self, response, user):
+        self.assertEqual([sip.text for sip in response.findall('Dial/Sip')], [
+            user._telnyx_credential_uri(user.telnyx_client_username),
+        ])
+
+    def test_routes_matching_caller_to_assigned_salesperson(self):
+        self.flow.gather_input = True
+        response = self._render(From=self.number)
+        self._assert_rings(response, self.salesperson)
+        self.assertEqual([element.tag for element in response], ['Gather', 'Dial'])
+        self.assertEqual(response.find('Dial').get('record'), 'record-from-answer-dual')
+
+    def test_uses_ring_users_when_disabled_or_no_match(self):
+        self._assert_rings(self._render(Caller='+12025550118'), self.fallback)
+        self._assert_rings(self._render(Caller='anonymous'), self.fallback)
+        self.flow.salesperson_company_id = False
+        self._assert_rings(self._render(Caller=self.number), self.fallback)
+
+    def test_uses_ring_users_when_matching_contact_is_ambiguous(self):
+        self.partner.copy({'name': 'Second contact sharing this number'})
+        self._assert_rings(self._render(Caller=self.number), self.fallback)
+
+    def test_uses_ring_users_when_salesperson_is_not_dialable(self):
+        self.salesperson.with_context(no_telnyx_create=True).telnyx_client_username = False
+        self._assert_rings(self._render(Caller=self.number), self.fallback)
+
+    def test_other_company_contact_is_outside_the_lookup(self):
+        company = self.env['res.company'].create({'name': 'Other sales company'})
+        self.partner.company_id = company
+        self._assert_rings(self._render(Caller=self.number), self.fallback)
+
+    def test_no_answer_keeps_callflow_voicemail(self):
+        response = ElementTree.fromstring(str(self.flow.on_call_action(
+            self.flow.id, {'DialCallStatus': 'no-answer'},
+        )))
+        self.assertIsNotNone(response.find('Record'))
 
 
 @tagged('post_install', '-at_install')
