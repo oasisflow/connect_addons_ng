@@ -967,7 +967,7 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
         client.chat.completions.create.return_value.choices[0].message.content = 'Delivery schedule requested.'
         with patch.object(Settings, '_telnyx_api_request', autospec=True, side_effect=api_response), \
                 patch.object(CoreSettings, 'get_openai_client', autospec=True, return_value=client), \
-                patch.object(type(self.env.cr), 'commit'):
+                patch.object(self.env.cr, 'commit'):
             recording = call._telnyx_sync_ai_conversation(conversation)
             self.assertFalse(recording.transcription_pending)
             self.assertEqual(recording.transcript, f'USER: {supplied_text}')
