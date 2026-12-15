@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Telnyx',
-    'version': '19.0.1.4.12',
+    'version': '19.0.1.4.13',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Telnyx integration for Oduist Connect',
@@ -10,7 +10,6 @@
     },
     'data': [
         'security/access_rules.xml',
-        'security/personal_assistant_rules.xml',
         'views/menu.xml',
         'views/settings_views.xml',
         'views/ai_assistant_views.xml',

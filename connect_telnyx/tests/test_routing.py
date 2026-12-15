@@ -242,6 +242,8 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         self.assertFalse(self.partner.with_user(owner).has_access('read'))
         self.assertFalse(self.call.with_user(owner).has_access('read'))
         self.assertFalse(recording.with_user(owner).has_access('read'))
+        self.assertFalse(self.call.with_user(owner).search([('id', '=', self.call.id)]))
+        self.assertFalse(recording.with_user(owner).search([('id', '=', recording.id)]))
 
 
 @tagged('post_install', '-at_install')
