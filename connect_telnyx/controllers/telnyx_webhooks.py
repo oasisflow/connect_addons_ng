@@ -201,9 +201,13 @@ class ConnectTelnyxController(Controller):
         partner, match_count = assistant.sudo()._strict_partner_match(phone)
         if call and partner and not call.partner:
             call.sudo().partner = partner
-        transfer_targets, unavailable_targets = (
-            assistant.sudo()._transfer_targets())
-        variables = assistant._partner_values(partner, match_count=match_count)
+        fallback_user = call.telnyx_ai_fallback_user
+        if fallback_user:
+            transfer_targets, unavailable_targets = [], []
+        else:
+            transfer_targets, unavailable_targets = assistant.sudo()._transfer_targets()
+        variables = assistant._partner_values(
+            partner, match_count=match_count, fallback_user=fallback_user)
         variables.update({
             'transfer_targets': transfer_targets,
             'transfer_available': bool(transfer_targets),

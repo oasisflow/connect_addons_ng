@@ -176,16 +176,25 @@ class CallFlow(models.Model):
         invalid_input = (params or {}).get('invalid_input')
         if not invalid_input:
             caller_id = request.get('Caller') or request.get('From')
-            uris = self._get_ring_uris(self._get_assigned_salesperson(caller_id), caller_id)
+            salesperson = self._get_assigned_salesperson(caller_id)
+            uris = self._get_ring_uris(salesperson, caller_id)
+            call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
+            response = VoiceResponse()
             if uris:
+                if call and not call.telnyx_salesperson_flow:
+                    call.write({
+                        'telnyx_salesperson': salesperson.id,
+                        'telnyx_salesperson_flow': self.id,
+                    })
                 api_url = self.env['connect.settings'].sudo().get_param('api_url')
-                response = VoiceResponse()
                 response.append(self._build_dial(
                     api_url, caller_id, uris,
                     f'telnyx/webhook/callflow/{self.id}/salesperson_action',
                     answerOnBridge=True,
                 ))
                 debug(self, pretty_xml(str(response)))
+                return response
+            if salesperson and salesperson._telnyx_append_fallback_assistant(response, call):
                 return response
         return self._render_standard_flow(request, invalid_input=invalid_input)
 
@@ -253,13 +262,18 @@ class CallFlow(models.Model):
     def _on_salesperson_call_action(self, flow_id, request):
         parent_status = request.get('CallStatus')
         dial_status = request.get('DialCallStatus') or parent_status
+        response = VoiceResponse()
         # A caller hanging up can leave the salesperson leg marked no-answer.
         # Resume the IVR only while the caller leg can still continue.
         if parent_status not in ('completed', 'canceled') and dial_status in FAILED_DIAL_STATUSES:
             callflow = self.sudo().browse(flow_id).exists()
             if callflow:
+                call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
+                salesperson = call.telnyx_salesperson
+                if (call.telnyx_salesperson_flow == callflow and salesperson
+                        and salesperson._telnyx_append_fallback_assistant(response, call)):
+                    return response
                 return callflow._render_standard_flow(request)
-        response = VoiceResponse()
         response.hangup()
         return response
 

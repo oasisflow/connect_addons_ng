@@ -37,6 +37,25 @@ class Call(models.Model):
         string='Telnyx AI Conversation', readonly=True, copy=False, index=True,
     )
     telnyx_ai_last_sync_at = fields.Datetime(readonly=True, copy=False)
+    telnyx_salesperson = fields.Many2one('connect.user', readonly=True, copy=False)
+    telnyx_salesperson_flow = fields.Many2one(
+        'connect.telnyx.callflow', readonly=True, copy=False,
+    )
+    telnyx_ai_fallback_user = fields.Many2one('connect.user', readonly=True, copy=False)
+    telnyx_ai_fallback_company = fields.Many2one('res.company', readonly=True, copy=False)
+
+    @api.model
+    def _telnyx_call_for_sid(self, sid):
+        if not sid:
+            return self.browse()
+        return self.env['connect.channel'].sudo().search([('sid', '=', sid)], limit=1).call
+
+    def _get_registration_records(self):
+        self.ensure_one()
+        if not self.telnyx_ai_fallback_company:
+            return super()._get_registration_records()
+        # A shared contact's chatter does not enforce the call's company rule.
+        return self.partner.filtered(lambda rec: rec.company_id == self.telnyx_ai_fallback_company)
 
     @api.model
     def telnyx_on_call_action(self, params):
@@ -323,10 +342,10 @@ class Call(models.Model):
         )
         assistant = self.env['connect.telnyx.ai_assistant'].search(
             [('sid', '=', assistant_sid)], limit=1)
-        channel = self.env['connect.channel'].search(
-            [('sid', '=', call_control_id)], limit=1)
-        call = channel.call
+        call = self._telnyx_call_for_sid(call_control_id)
         if call:
+            if call.telnyx_ai_fallback_company and assistant != call.telnyx_ai_assistant:
+                return self.browse()
             call.write({
                 'telnyx_ai_assistant': assistant.id,
                 'telnyx_ai_conversation_id': conversation_id or False,
@@ -389,6 +408,10 @@ class Call(models.Model):
         metadata = conversation.get('metadata') or {}
         assistant = self.env['connect.telnyx.ai_assistant'].sudo().search(
             [('sid', '=', metadata.get('assistant_id'))], limit=1)
+        if call.telnyx_ai_fallback_company:
+            if assistant and assistant != call.telnyx_ai_assistant:
+                return False
+            assistant = call.telnyx_ai_assistant
         messages_response = settings._telnyx_api_request(
             'GET', 'ai/conversations/{}/messages'.format(conversation_id)
         )
@@ -422,6 +445,8 @@ class Call(models.Model):
             'transcript': transcript,
             'summary': summary or '',
         }
+        if call.telnyx_ai_fallback_user:
+            vals['called_user'] = call.telnyx_ai_fallback_user.user.id
         recording = self.env['connect.recording'].sudo().search(
             [('sid', '=', conversation_id), ('source', '=', 'telnyx-ai')],
             limit=1,
@@ -447,7 +472,7 @@ class Call(models.Model):
                 skip_transcription=True
             ).create(vals)
         if (
-            call.status in CALL_END_STATUSES
+            call.status in (*CALL_END_STATUSES, 'conversation_ended')
             and not recording.summary
             and not recording.transcription_pending
             and not recording.transcription_error

@@ -138,6 +138,113 @@ class TestSalespersonRouting(TelnyxTestCommon):
 
 
 @tagged('post_install', '-at_install')
+class TestPersonalAssistantFallback(TelnyxTestCommon):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.owner = cls._create_web_phone_user('personal_assistant_owner')
+        cls._grant_group(cls.owner.user, 'connect.group_user')
+        cls.assistant = cls.env['connect.telnyx.ai_assistant'].with_context(
+            skip_telnyx_ai_sync=True).create({
+                'name': 'Personal receptionist', 'manager': cls.owner.id,
+                'sid': 'personal-assistant-test', 'record_calls': True,
+            })
+        cls.owner.write({
+            'telnyx_unavailable_action': 'ai_assistant',
+            'telnyx_fallback_assistant': cls.assistant.id,
+        })
+        cls.partner = cls.env['res.partner'].create({
+            'name': 'Request caller', 'phone': '+12025550127',
+            'user_id': cls.owner.user.id, 'company_id': cls.owner.user.company_id.id,
+        })
+        cls.call = cls.env['connect.call'].create({
+            'caller': cls.partner.phone, 'called': '+12025550128',
+            'partner': cls.partner.id, 'direction': 'incoming', 'status': 'in-progress',
+        })
+        cls.channel = cls.env['connect.channel'].create({
+            'sid': 'personal-assistant-call', 'call': cls.call.id, 'caller': cls.call.caller,
+            'called': cls.call.called, 'technical_direction': 'inbound',
+        })
+
+    def _request(self, **extra):
+        return {'CallSid': self.channel.sid, 'Caller': self.call.caller,
+                'CallStatus': 'in-progress', **extra}
+
+    def _assert_assistant(self, texml):
+        response = ElementTree.fromstring(str(texml))
+        self.assertEqual([element.tag for element in response], ['Connect'])
+        self.assertEqual(response.find('Connect/AIAssistant').get('id'), self.assistant.sid)
+        self.assertEqual(self.call.telnyx_ai_fallback_user, self.owner)
+        self.assertIn(self.owner.user, self.call.called_users)
+        self.assertFalse(self.call.answered_user)
+
+    def test_direct_number_exhausts_phones_and_replays_duplicate_dial_result(self):
+        self.owner.with_context(no_telnyx_create=True).write({
+            'telnyx_sip_enabled': True, 'telnyx_sip_username': 'assistant-owner-sip',
+        })
+        number = self.env['connect.telnyx.number'].with_context(skip_telnyx_sync=True).create({
+            'phone_number': self.call.called, 'destination': 'user', 'user': self.owner.id,
+        })
+        first = ElementTree.fromstring(str(number.render(self._request())))
+        self.assertIn(self.owner.telnyx_client_username, first.findtext('Dial/Sip'))
+        client_failure = self._request(DialCallStatus='busy', DialCallSid='client-leg')
+        second = self.owner.telnyx_on_call_action(self.owner.id, client_failure)
+        self.assertIn(self.owner.telnyx_sip_username, ElementTree.fromstring(second).findtext('Dial/Sip'))
+        self.assertEqual(self.owner.telnyx_on_call_action(self.owner.id, client_failure), second)
+        self.assertFalse(self.call.telnyx_ai_fallback_user)
+        sip_failure = self._request(DialCallStatus='no-answer', DialCallSid='sip-leg')
+        self._assert_assistant(self.owner.telnyx_on_call_action(self.owner.id, sip_failure))
+        self.call.telnyx_ai_conversation_id = 'conversation-already-started'
+        self.assertIsNone(ElementTree.fromstring(
+            self.owner.telnyx_on_call_action(self.owner.id, sip_failure)).find('Connect'))
+
+    def test_salesperson_uses_the_person_who_was_rung(self):
+        flow = self.env['connect.telnyx.callflow'].create({
+            'name': 'Personal assistant fallback', 'route_to_salesperson': True,
+        })
+        self.assertIsNotNone(ElementTree.fromstring(str(flow.render(self._request()))).find('Dial'))
+        self.partner.user_id = False
+        self._assert_assistant(flow._on_salesperson_call_action(
+            flow.id, self._request(DialCallStatus='no-answer'),
+        ))
+
+    def test_salesperson_without_credentials_uses_assistant_before_prompt(self):
+        self.owner.with_context(no_telnyx_create=True).telnyx_client_username = False
+        flow = self.env['connect.telnyx.callflow'].create({
+            'name': 'Personal assistant without devices', 'route_to_salesperson': True,
+        })
+        self._assert_assistant(flow.render(self._request()))
+
+    def test_direct_number_can_still_leave_voicemail(self):
+        self.owner.write({'telnyx_unavailable_action': 'voicemail'})
+        self.owner.telnyx_render(self._request())
+        response = ElementTree.fromstring(self.owner.telnyx_on_call_action(
+            self.owner.id, self._request(DialCallStatus='no-answer'),
+        ))
+        self.assertIsNotNone(response.find('Record'))
+        self.assertIsNone(response.find('Connect'))
+
+    def test_personal_recording_and_call_require_contact_access(self):
+        self.owner.with_context(no_telnyx_create=True).telnyx_client_username = False
+        self._assert_assistant(self.owner.telnyx_render(self._request()))
+        recording = self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'call': self.call.id, 'called_user': self.owner.user.id, 'source': 'telnyx-ai',
+        })
+        owner = self.owner.user
+        self.assertTrue(self.call.with_user(owner).has_access('read'))
+        self.assertTrue(recording.with_user(owner).has_access('read'))
+        self.env['ir.rule'].create({
+            'name': 'Hide this caller from the fallback owner',
+            'model_id': self.env['ir.model']._get_id('res.partner'),
+            'domain_force': "[('id', '!=', %s)] if user.id == %s else []" % (self.partner.id, owner.id),
+        })
+        self.assertFalse(self.partner.with_user(owner).has_access('read'))
+        self.assertFalse(self.call.with_user(owner).has_access('read'))
+        self.assertFalse(recording.with_user(owner).has_access('read'))
+
+
+@tagged('post_install', '-at_install')
 class TestTelnyxRouting(TelnyxTestCommon):
     """Inbound routing of calls arriving on a Telnyx number."""
 

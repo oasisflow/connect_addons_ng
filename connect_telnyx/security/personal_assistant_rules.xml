@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="rule_telnyx_personal_assistant_call" model="ir.rule">
+        <field name="name">Telnyx personal assistant calls require company and contact access</field>
+        <field name="model_id" ref="connect.model_connect_call"/>
+        <field name="domain_force">[
+            '|', ('telnyx_ai_fallback_company', '=', False),
+            '&amp;', ('telnyx_ai_fallback_company', 'in', company_ids),
+            '|', ('partner', '=', False),
+            ('partner', 'any', ['|', ('company_id', '=', False), ('company_id', 'in', company_ids)])
+        ]</field>
+    </record>
+
+    <record id="rule_telnyx_personal_assistant_recording" model="ir.rule">
+        <field name="name">Telnyx personal assistant recordings require access to the call</field>
+        <field name="model_id" ref="connect.model_connect_recording"/>
+        <field name="domain_force">[
+            '|', ('call.telnyx_ai_fallback_company', '=', False), ('call', 'any', [])
+        ]</field>
+    </record>
+</odoo>

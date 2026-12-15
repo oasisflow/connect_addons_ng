@@ -862,11 +862,15 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
     def test_telnyx_ai_audio_is_attached_without_openai_transcription(self):
         self.env['connect.settings'].sudo().set_param(
             'transcript_calls', True)
+        owner = self._create_web_phone_user('ai_recording_owner')
         call = self.env['connect.call'].create({
             'caller': '+15550007777',
             'called': '+15550008888',
             'status': 'completed',
             'direction': 'incoming',
+            'telnyx_ai_assistant': self.assistant.id,
+            'telnyx_ai_fallback_user': owner.id,
+            'telnyx_ai_fallback_company': owner.user.company_id.id,
         })
         self.env['connect.channel'].create({
             'sid': 'v3:audio-call',
@@ -936,6 +940,10 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
         self.assertEqual(
             base64.b64decode(recording.recording_attachment), b'AUDIO')
         self.assertEqual(recording.duration, 4)
+        self.assertEqual(recording.called_user, owner.user)
+        self.assertEqual(recording.call, call)
+        self.assertIn('USER: Audio test.', call.transcript)
+        self.assertIn('Audio test completed.', call.summary)
         self.assertFalse(recording.media_url)
         self.assertFalse(recording.transcription_pending)
         self.assertFalse(recording.transcription_error)
