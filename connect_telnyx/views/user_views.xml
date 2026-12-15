@@ -14,6 +14,9 @@
                 <field name="telnyx_client_enabled" string="Telnyx Web"/>
                 <field name="telnyx_domain" optional="hide"/>
             </xpath>
+            <xpath expr="//field[@name='voicemail_enabled']" position="replace">
+                <field name="telnyx_unavailable_action"/>
+            </xpath>
         </field>
     </record>
 
