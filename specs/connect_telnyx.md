@@ -465,6 +465,9 @@ Shared initialization requires a matching call. Missed calls have no transfer
 targets. Direct calls retain the configured manager. Shared assistants omit
 memory. Private memory queries include the assistant's private metadata marker.
 Reject conflicting conversation and channel IDs when linking messages and media.
+Core permissions apply to standalone ordinary recordings. A Telnyx AI
+recording without its original call remains inaccessible through normal
+record rules because its company and contact can no longer be checked.
 
 ### exten.py - `connect.telnyx.exten`
 

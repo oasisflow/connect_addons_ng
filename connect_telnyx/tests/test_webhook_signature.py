@@ -222,6 +222,33 @@ class TestTelnyxWebhookSignature(HttpCase):
             self.assertFalse(rejected['transfer_targets'])
         self.assertEqual(call.telnyx_ai_conversation_id, 'shared-conversation')
 
+    def test_direct_manager_and_private_memory_scope(self):
+        assistant = self.env['connect.telnyx.ai_assistant'].create({
+            'name': 'Direct', 'sid': 'signed-direct', 'manager': self.connect_user.id,
+            'record_calls': True, 'memory_enabled': True, 'share_for_unanswered_calls': True,
+            'check_registration_before_transfer': False,
+        })
+        call = self.env['connect.call'].create({
+            'caller': '+12025550131', 'called': '+12025550139',
+            'direction': 'incoming', 'status': 'in-progress',
+        })
+        self.env['connect.channel'].create({'sid': 'direct-call', 'call': call.id})
+        body = json.dumps({'payload': {
+            'assistant_id': assistant.sid, 'call_control_id': 'direct-call',
+            'telnyx_conversation_id': 'direct-conversation', 'telnyx_end_user_target': call.caller,
+        }})
+        path = f'/telnyx/webhook/assistant/{assistant.id}/variables'
+        shared = self._post_body(path, body, content_type='application/json').json()
+        self.assertNotIn('memory', shared)
+        self.assertNotIn('odoo_memory_assistant', shared['conversation']['metadata'])
+        self.assertFalse(shared['dynamic_variables']['personal_assistant_fallback'])
+        self.assertIn(self.connect_user.name, shared['dynamic_variables']['unavailable_transfer_targets'])
+        assistant.share_for_unanswered_calls = False
+        private = self._post_body(path, body, content_type='application/json').json()
+        self.assertEqual(private['conversation']['metadata']['odoo_memory_assistant'], str(assistant.id))
+        self.assertIn(f'metadata->odoo_memory_assistant=eq.{assistant.id}&',
+                      private['memory']['conversation_query'])
+
     def test_rejected_call_status_returns_an_empty_body(self):
         """A handler must return a response body; returning False made
         Odoo answer 500."""
