@@ -81,7 +81,7 @@
                                            invisible="receptionist_mode != 'personal'"/>
                                     <div class="text-muted" colspan="2"
                                          invisible="receptionist_mode != 'personal' or not share_for_unanswered_calls">
-                                        Users can choose this assistant under When Unavailable when Record Calls is on.
+                                        Users can choose this assistant in Call Settings when Record Calls is on.
                                         Shared assistants skip caller history to keep conversations separate.
                                     </div>
                                     <field name="transfer_enabled"/>
