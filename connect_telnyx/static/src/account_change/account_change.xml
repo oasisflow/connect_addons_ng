@@ -31,6 +31,10 @@
                     <dt class="col-4">New account</dt><dd class="col-8 text-break" t-esc="p.target"/>
                     <dt class="col-4">Phone numbers</dt><dd class="col-8" t-esc="p.numbers.length"/>
                 </dl>
+                <div t-if="p.missing.length" class="alert alert-warning text-break">
+                    These numbers will be archived because they are missing from the account.
+                    <strong t-esc="p.missing.join(', ')"/>
+                </div>
                 <t t-if="p.switching">
                     <p>Odoo will rebuild voice and messaging profiles, phone credentials, routing applications and AI assistant links on the new account. This may update existing Telnyx webhooks there.</p>
                     <p>Call history and local routing rules stay in Odoo. Resources on the old account are left untouched.</p>
@@ -42,10 +46,6 @@
                         <input class="form-control mb-2" t-att-id="'new_subdomain_' + domain_index"
                                t-model="state.subdomains[domain_index]" t-att-disabled="state.busy"/>
                     </t>
-                    <div t-if="p.missing.length" class="alert alert-warning text-break">
-                        These numbers will be archived because they are missing from the new account.
-                        <strong t-esc="p.missing.join(', ')"/>
-                    </div>
                     <div t-if="p.recordings" class="form-check">
                         <input id="telnyx_archive_audio" class="form-check-input" type="checkbox"
                                t-model="state.backup" t-att-disabled="state.busy"/>

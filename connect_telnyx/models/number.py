@@ -172,7 +172,13 @@ class Number(models.Model):
                     [k.phone_number for k in numbers_to_remove]
                 )
             )
-            numbers_to_remove.unlink()
+            if self.env.context.get('telnyx_switch_account'):
+                # Even a same-account sync can find a number that was ported out.
+                numbers_to_remove.with_context(skip_telnyx_sync=True).write({
+                    'active': False, 'sid': False,
+                })
+            else:
+                numbers_to_remove.unlink()
             self.env['connect.settings'].connect_notify(
                 title="Telnyx Sync",
                 warning=True,

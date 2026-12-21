@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import base64
 import logging
+from contextlib import closing
 
 import requests
 
@@ -66,19 +67,17 @@ class Recording(models.Model):
         self.ensure_one()
         if not media_url or not media_url.startswith('https://'):
             raise ValueError('Missing secure Telnyx recording URL.')
-        response = requests.get(media_url, stream=True, timeout=30)
-        response.raise_for_status()
-        content_length = int(response.headers.get('Content-Length') or 0)
-        if content_length > MAX_AI_RECORDING_BYTES:
-            raise ValueError('Telnyx AI recording exceeds the download limit.')
-        audio = bytearray()
-        for chunk in response.iter_content(chunk_size=64 * 1024):
-            if not chunk:
-                continue
-            audio.extend(chunk)
-            if len(audio) > MAX_AI_RECORDING_BYTES:
-                raise ValueError(
-                    'Telnyx AI recording exceeds the download limit.')
+        with closing(requests.get(media_url, stream=True, timeout=30)) as response:
+            response.raise_for_status()
+            content_length = int(response.headers.get('Content-Length') or 0)
+            if content_length > MAX_AI_RECORDING_BYTES:
+                raise ValueError('Telnyx recording exceeds the download limit.')
+            audio = bytearray()
+            for chunk in response.iter_content(chunk_size=64 * 1024):
+                if chunk:
+                    audio.extend(chunk)
+                if len(audio) > MAX_AI_RECORDING_BYTES:
+                    raise ValueError('Telnyx recording exceeds the download limit.')
         if not audio or (content_length and len(audio) != content_length):
             raise ValueError('Incomplete Telnyx recording.')
         self.with_context(

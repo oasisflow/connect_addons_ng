@@ -118,6 +118,16 @@ class TestAccountChange(TelnyxTestCommon):
         self.assertTrue(self.remote.media_url)
         self.url.assert_not_called()
 
+    def test_wizard_sync_archives_a_ported_number_even_for_key_rotation(self):
+        numbers = self.env['connect.telnyx.number'].with_context(telnyx_switch_account=True)
+        ported = numbers.create({'phone_number': '+15550000003', 'sid': 'old-ported',
+                                 'destination': 'texml', 'texml': self.domain.application.id})
+        numbers._sync_numbers([])
+        self.assertTrue(ported.exists())
+        self.assertFalse(ported.active)
+        self.assertFalse(ported.sid)
+        self.assertEqual(ported.texml, self.domain.application)
+
     def test_skip_backup_and_reset_assistant(self):
         assistant = self.env['connect.telnyx.ai_assistant'].with_context(
             skip_telnyx_ai_sync=True).create({

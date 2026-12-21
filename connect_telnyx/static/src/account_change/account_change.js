@@ -18,10 +18,11 @@ export class TelnyxAccountChange extends Component {
             key: "", publicKey: "", preview: null, backup: true, busy: false,
             error: "", result: null, subdomains: [],
         });
-        const close = this.env.dialogData.close;
+        // Reading and then replacing the reactive dialogData.close in setup
+        // would make the dialog subscribe to (and recreate) itself.
         this.env.dialogData.close = () => {
             if (!this.state.busy) {
-                this.state.result ? this.finish() : close();
+                this.state.result ? this.finish() : this.props.close();
             }
         };
     }

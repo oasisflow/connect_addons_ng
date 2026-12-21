@@ -41,14 +41,15 @@ class TelnyxAccountChange(models.Model):
             valid = False
         if not valid:
             raise ValidationError(self.env._('Enter the base64 public key from Telnyx Mission Control.'))
-        if not self.get_param('api_url') or self.check_api_url():
+        if not (self.get_param('api_url') or '').startswith('https://') or self.check_api_url():
             raise ValidationError(self.env._('Configure a public HTTPS API URL before switching.'))
         try:
             target = self._telnyx_identity(key)
             client = Telnyx(api_key=key, public_key=public, timeout=20, max_retries=0)
             inventory = list(client.phone_numbers.list())
             numbers = sorted(item.phone_number for item in inventory)
-            if not all(item.id and item.phone_number for item in inventory):
+            if (len(set(numbers)) != len(numbers)
+                    or not all(item.id and item.phone_number for item in inventory)):
                 raise ValueError('Incomplete number inventory')
         except Exception:
             # Never reflect a provider response, request body or secret to the browser.
@@ -155,7 +156,7 @@ class TelnyxAccountChange(models.Model):
         domains = verified['domains']
         names = domains if subdomains is None else subdomains
         if (not isinstance(names, list) or len(names) != len(domains)
-                or any(not isinstance(n, str) or not n.strip() for n in names)
+                or any(not isinstance(n, str) or not n or any(c.isspace() for c in n) for n in names)
                 or len(set(names)) != len(names)):
             raise ValidationError(self.env._('Choose a distinct SIP subdomain for each connection.'))
         with self.env.cr.savepoint():
