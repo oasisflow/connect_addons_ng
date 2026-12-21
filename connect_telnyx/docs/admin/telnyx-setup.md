@@ -30,7 +30,8 @@ Sync restores their routes if the numbers are later ported to this account.
 For the same account, **Update Keys and Sync** skips the reset.
 
 For a different account, keep the recording backup selected to copy remote
-audio into the existing restricted Odoo recordings. Skipping this step
+call recordings and voicemails into Odoo under the existing recording and
+call access rules. Skipping this step
 disables playback for those recordings. Schedule **Switch and Sync** outside
 active calls. It rebuilds account connections, profiles, phone credentials
 and assistant links. Refresh browser phones and reconfigure SIP devices.

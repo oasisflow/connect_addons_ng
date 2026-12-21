@@ -62,9 +62,8 @@ class Recording(models.Model):
         })
         return self
 
-    def _telnyx_store_audio(self, media_url, recording_id, extension, extra=None):
-        """Download a provider-issued URL into this recording's protected attachment."""
-        self.ensure_one()
+    @api.model
+    def _telnyx_download_audio(self, media_url):
         if not media_url or not media_url.startswith('https://'):
             raise ValueError('Missing secure Telnyx recording URL.')
         with closing(requests.get(media_url, stream=True, timeout=30)) as response:
@@ -80,11 +79,16 @@ class Recording(models.Model):
                     raise ValueError('Telnyx recording exceeds the download limit.')
         if not audio or (content_length and len(audio) != content_length):
             raise ValueError('Incomplete Telnyx recording.')
+        return base64.b64encode(audio)
+
+    def _telnyx_store_audio(self, media_url, recording_id, extension, extra=None):
+        """Download a provider-issued URL into this recording's protected attachment."""
+        self.ensure_one()
         self.with_context(
             skip_transcription=True, tracking_disable=True,
         ).write({
             **(extra or {}),
-            'recording_attachment': base64.b64encode(bytes(audio)),
+            'recording_attachment': self._telnyx_download_audio(media_url),
             'recording_filename': '{}.{}'.format(
                 recording_id or self.sid or 'telnyx-ai', extension),
             'media_url': False,

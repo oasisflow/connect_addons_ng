@@ -5,7 +5,7 @@
             <t t-set="p" t-value="state.preview"/>
             <t t-if="state.result">
                 <h4>Telnyx account updated</h4>
-                <p>Connected to <strong t-esc="p.target"/>. Saved <t t-esc="state.result.saved"/> recordings in Odoo.</p>
+                <p>Connected to <strong t-esc="p.target"/>. Saved <t t-esc="state.result.saved"/> audio files in Odoo.</p>
                 <p t-if="p.switching">Refresh browser phones and update the credentials on SIP phones.</p>
                 <div t-if="state.result.warnings.length" class="alert alert-warning">
                     Review these items in Telnyx Settings
@@ -46,13 +46,13 @@
                         <input class="form-control mb-2" t-att-id="'new_subdomain_' + domain_index"
                                t-model="state.subdomains[domain_index]" t-att-disabled="state.busy"/>
                     </t>
-                    <div t-if="p.recordings" class="form-check">
+                    <div t-if="p.recordings || p.voicemails" class="form-check">
                         <input id="telnyx_archive_audio" class="form-check-input" type="checkbox"
                                t-model="state.backup" t-att-disabled="state.busy"/>
                         <label class="form-check-label" for="telnyx_archive_audio">
-                            Save <t t-esc="p.recordings"/> recordings from the old account in Odoo before switching
+                            Save <t t-esc="p.recordings"/> call recordings and <t t-esc="p.voicemails"/> voicemails in Odoo before switching
                         </label>
-                        <p t-if="!state.backup" class="text-danger mt-2">These recordings will lose playback in Odoo.</p>
+                        <p t-if="!state.backup" class="text-danger mt-2">You will lose playback of these audio files in Odoo.</p>
                     </div>
                 </t>
                 <p t-else="">Same account detected. Odoo will update the keys and sync without resetting profiles or credentials.</p>

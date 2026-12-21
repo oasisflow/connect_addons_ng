@@ -28,6 +28,11 @@ class TestAccountChange(TelnyxTestCommon):
         cls.remote = cls.env['connect.recording'].with_context(skip_transcription=True).create({
             'telnyx_recording_id': 'archive-test', 'media_url': 'https://example.test/old',
         })
+        cls.voicemail = cls.env['connect.call'].create({
+            'caller': '+15550000005', 'called': '+15550000006', 'direction': 'incoming',
+            'status': 'completed', 'telnyx_voicemail_recording_id': 'archive-voicemail',
+            'voicemail_url': 'https://example.test/voicemail',
+        })
 
     def _mock(self, patcher):
         self.addCleanup(patcher.stop)
@@ -137,6 +142,7 @@ class TestAccountChange(TelnyxTestCommon):
         with patch.object(type(self.settings), '_sync_telnyx_account', return_value=[]):
             result = self.change(self.change(), backup=False)
         self.assertEqual(result['saved'], 0)
+        self.assertFalse(self.voicemail.voicemail_url)
         self.assertFalse(self.remote.media_url)
         self.assertTrue(self.remote.exists())
         self.url.assert_not_called()
@@ -171,7 +177,10 @@ class TestAccountChange(TelnyxTestCommon):
         domains = ['new-' + domain for domain in preview['domains']]
         result = self.change(preview, subdomains=domains)
         self.assertIn('Voice catalog', result['warnings'])
-        self.assertEqual(result['saved'], preview['recordings'])
+        self.assertEqual(result['saved'], preview['recordings'] + preview['voicemails'])
+        self.assertEqual(base64.b64decode(self.voicemail.telnyx_voicemail_audio), b'AUDIO')
+        self.assertIn('field=telnyx_voicemail_audio', self.voicemail._get_voicemail_src(True))
+        self.assertFalse(self.voicemail._get_voicemail_download_url())
         self.assertEqual(base64.b64decode(self.remote.recording_attachment), b'AUDIO')
         self.assertFalse(self.remote.media_url)
         self.assertEqual(self.settings.telnyx_outbound_voice_profile_id, 'new-voice')

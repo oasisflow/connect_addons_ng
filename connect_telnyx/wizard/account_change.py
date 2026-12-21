@@ -70,31 +70,47 @@ class TelnyxAccountChange(models.Model):
         switching = target != current
         local = self.env['connect.telnyx.number'].search([])
         recordings = self.env['connect.recording']
+        voicemails = self.env['connect.call']
         if switching:
             recordings = recordings.search([
                 ('telnyx_recording_id', '!=', False), ('media_url', '!=', False),
                 ('recording_attachment', '=', False),
+            ])
+            voicemails = voicemails.search([
+                ('telnyx_voicemail_recording_id', '!=', False), ('voicemail_url', '!=', False),
             ])
         preview = {
             'current': current, 'target': target, 'switching': switching,
             'numbers': numbers,
             'missing': sorted(set(local.mapped('phone_number')) - set(numbers)),
             'recordings': len(recordings),
+            'voicemails': len(voicemails),
             'domains': sorted(self.env['connect.telnyx.domain'].search([]).mapped('subdomain')),
         }
-        return preview, inventory, recordings
+        return preview, inventory, recordings, voicemails
 
-    def _telnyx_save_recordings(self, recordings):
-        for rec in recordings:
+    def _telnyx_save_recordings(self, recordings, voicemails):
+        for rec in [*recordings, *voicemails]:
+            voicemail = rec._name == 'connect.call'
             try:
-                url = self._telnyx_get_recording_download_url(rec.telnyx_recording_id)
+                sid = rec.telnyx_voicemail_recording_id if voicemail else rec.telnyx_recording_id
+                url = self._telnyx_get_recording_download_url(sid)
                 extension = 'wav' if urlsplit(url).path.lower().endswith('.wav') else 'mp3'
-                rec._telnyx_store_audio(url, rec.telnyx_recording_id, extension)
+                if voicemail:
+                    rec.write({
+                        'telnyx_voicemail_audio': recordings._telnyx_download_audio(url),
+                        'voicemail_url': '/web/content?model=connect.call&id={}&field='
+                                         'telnyx_voicemail_audio&filename=voicemail.{}'.format(
+                                             rec.id, extension),
+                        'telnyx_voicemail_recording_id': False,
+                    })
+                else:
+                    rec._telnyx_store_audio(url, sid, extension)
             except Exception:
                 raise ValidationError(self.env._(
-                    'Could not save recording %(number)s. The account has not changed. '
+                    'Could not save recording %(number)s (%(kind)s). The account has not changed. '
                     'Check the old account or explicitly skip the backup.',
-                    number=rec.id,
+                    number=rec.id, kind='voicemail' if voicemail else 'call',
                 )) from None
 
     def _telnyx_reset_bindings(self, numbers, subdomains):
@@ -147,7 +163,7 @@ class TelnyxAccountChange(models.Model):
         if preview is not None:
             self.env.cr.execute('SELECT id FROM connect_settings WHERE id = %s FOR UPDATE NOWAIT',
                                 [settings.id])
-        verified, inventory, recordings = settings._telnyx_account_preview(key, public)
+        verified, inventory, recordings, voicemails = settings._telnyx_account_preview(key, public)
         if preview is None:
             return verified
         if preview != verified or not isinstance(backup, bool):
@@ -162,10 +178,11 @@ class TelnyxAccountChange(models.Model):
         with self.env.cr.savepoint():
             if verified['switching']:
                 if backup:
-                    settings._telnyx_save_recordings(recordings)
+                    settings._telnyx_save_recordings(recordings, voicemails)
                 else:
                     # An expired link from the old account cannot be refreshed with the new key.
                     recordings.with_context(skip_transcription=True).write({'media_url': False})
+                    voicemails.write({'voicemail_url': False})
                 settings._telnyx_reset_bindings(set(verified['numbers']), dict(zip(domains, names)))
             settings.with_context(skip_protected_fields=True).write({
                 'telnyx_api_key': key, 'display_telnyx_api_key': '*' * len(key),
@@ -181,4 +198,4 @@ class TelnyxAccountChange(models.Model):
                     'messaging and assistant permissions and SIP subdomain availability. '
                     'Resources already created on the new account may remain there.'
                 )) from None
-        return {'saved': len(recordings) if backup else 0, 'warnings': warnings}
+        return {'saved': len(recordings) + len(voicemails) if backup else 0, 'warnings': warnings}
