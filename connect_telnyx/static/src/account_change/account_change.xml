@@ -6,7 +6,7 @@
             <t t-if="state.result">
                 <h4>Telnyx account updated</h4>
                 <p>Connected to <strong t-esc="p.target"/>. Saved <t t-esc="state.result.saved"/> audio files in Odoo.</p>
-                <p t-if="p.switching">Refresh browser phones and update the credentials on SIP phones.</p>
+                <p t-if="p.switching">Auto Sync is off. Configure domains, phones and routing for the new account before enabling it again.</p>
                 <div t-if="state.result.warnings.length" class="alert alert-warning">
                     Review these items in Telnyx Settings
                     <ul class="mb-0">
@@ -31,28 +31,33 @@
                     <dt class="col-4">New account</dt><dd class="col-8 text-break" t-esc="p.target"/>
                     <dt class="col-4">Phone numbers</dt><dd class="col-8" t-esc="p.numbers.length"/>
                 </dl>
-                <div t-if="p.missing.length" class="alert alert-warning text-break">
+                <div t-if="!p.switching and p.missing.length" class="alert alert-warning text-break">
                     These numbers will be archived because they are missing from the account.
                     <strong t-esc="p.missing.join(', ')"/>
                 </div>
                 <t t-if="p.switching">
-                    <p>Odoo will rebuild voice and messaging profiles, phone credentials, routing applications and AI assistant links on the new account. This may update existing Telnyx webhooks there.</p>
-                    <p>Call history and local routing rules stay in Odoo. Resources on the old account are left untouched.</p>
-                    <p t-if="p.domains.length">Choose a new SIP subdomain if the old account still uses this name.</p>
-                    <t t-foreach="p.domains" t-as="domain" t-key="domain">
-                        <label class="form-label" t-att-for="'new_subdomain_' + domain_index">
-                            SIP subdomain for <t t-esc="domain"/>
+                    <div class="alert alert-danger">
+                        <strong>This permanently erases the old Telnyx setup in Odoo.</strong>
+                        <p class="mt-1 mb-1">
+                            <t t-esc="p.erase.number"/> numbers, <t t-esc="p.erase.domain"/> domains,
+                            <t t-esc="p.erase.exten"/> extensions, <t t-esc="p.erase.callflow"/> call flows
+                            and <t t-esc="p.erase.ai_assistant"/> AI assistants will be removed.
+                        </p>
+                        This also clears user assignments, phone credentials, caller IDs, profiles,
+                        messaging rules, senders, templates and custom TeXML apps. Even matching numbers lose their routes.
+                    </div>
+                    <p>Odoo keeps users, calls, messages, recordings and voicemails. The old Telnyx account stays unchanged.</p>
+                    <p t-if="p.recordings || p.voicemails">
+                        Odoo must first save <t t-esc="p.recordings"/> call recordings and
+                        <t t-esc="p.voicemails"/> voicemails. If a copy fails, the switch stops.
+                    </p>
+                    <p>Odoo will sync the new account once. Auto Sync will stay off.</p>
+                    <div class="form-check">
+                        <input id="telnyx_confirm_erase" class="form-check-input" type="checkbox"
+                               t-model="state.confirmed" t-att-disabled="state.busy"/>
+                        <label class="form-check-label" for="telnyx_confirm_erase">
+                            <strong>R U sure</strong> — I understand that the old Telnyx setup will be erased from Odoo.
                         </label>
-                        <input class="form-control mb-2" t-att-id="'new_subdomain_' + domain_index"
-                               t-model="state.subdomains[domain_index]" t-att-disabled="state.busy"/>
-                    </t>
-                    <div t-if="p.recordings || p.voicemails" class="form-check">
-                        <input id="telnyx_archive_audio" class="form-check-input" type="checkbox"
-                               t-model="state.backup" t-att-disabled="state.busy"/>
-                        <label class="form-check-label" for="telnyx_archive_audio">
-                            Save <t t-esc="p.recordings"/> call recordings and <t t-esc="p.voicemails"/> voicemails in Odoo before switching
-                        </label>
-                        <p t-if="!state.backup" class="text-danger mt-2">You will lose playback of these audio files in Odoo.</p>
                     </div>
                 </t>
                 <p t-else="">Same account detected. Odoo will update the keys and sync without resetting profiles or credentials.</p>
@@ -62,7 +67,7 @@
                 <button t-if="state.result" class="btn btn-primary" t-on-click="finish">Done</button>
                 <t t-else="">
                     <button class="btn btn-primary" t-on-click="submit"
-                            t-att-disabled="state.busy || !state.key.trim() || !state.publicKey.trim()">
+                            t-att-disabled="state.busy || !state.key.trim() || !state.publicKey.trim() || (state.preview and state.preview.switching and !state.confirmed)">
                         <t t-if="state.busy"><i class="fa fa-spinner fa-spin me-1"/>Working…</t>
                         <t t-elif="!state.preview">Test Connection</t>
                         <t t-elif="state.preview.switching">Switch and Sync</t>

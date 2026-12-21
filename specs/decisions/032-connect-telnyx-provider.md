@@ -150,9 +150,12 @@ Both requests check the Connect administrator group before reading secrets.
 The first request performs read-only discovery. The second checks the
 inventory again under the settings lock before making changes.
 
-Account identity determines whether to rebuild bindings. A key rotation
-keeps existing identifiers. On a switch, save requested audio under the old
-credentials before replacing them. Archive unmatched numbers to retain their
-local routing rules. Reset provider references without remote deletes and
-provision only through the new account. Database rollback cannot undo remote
-objects already created by Telnyx, so report that distinction on failure.
+Account identity determines whether to clear the configuration. A key
+rotation skips the reset. A different account requires explicit confirmation
+and a successful local copy of provider-only call recordings and voicemails.
+Disable Auto Sync and clear the old key before unlinking local configuration,
+including archived rows. The same number can belong to a different owner
+and must start with no old routes. Keep the shared ledger and user records.
+Reinstall the module's default TeXML applications, sync the new account once
+and leave Auto Sync off. Database rollback cannot undo objects already
+created on the new account, so report that distinction on failure.

@@ -13,9 +13,11 @@
 ## Overview
 
 Connect administrators can preview and confirm an account change from
-Telnyx Settings. The wizard rechecks the account and inventory, offers to
-save provider-only audio, retains number routes by E.164 and rebuilds
-provider links on account changes. Key rotation skips the reset.
+Telnyx Settings. Switching requires explicit confirmation and a successful
+copy of any provider-only recordings and voicemails. Odoo clears local
+Telnyx configuration and user assignments, keeps communication history,
+syncs the new account once and leaves Auto Sync disabled. Key rotation skips
+the reset.
 See [account setup](../connect_telnyx/docs/admin/telnyx-setup.md).
 
 The `connect_telnyx` module extends the core `connect` module with

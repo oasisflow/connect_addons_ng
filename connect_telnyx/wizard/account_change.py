@@ -1,13 +1,13 @@
 import base64
-import secrets
 from urllib.parse import urlsplit
 
 from telnyx import Telnyx
 
 from odoo import api, models
 from odoo.exceptions import AccessError, ValidationError
+from odoo.tools.convert import convert_file
 
-from ..models.settings import TELNYX_SYSTEM_VOICE_DEFAULT
+from ..models.settings import DEFAULT_AI_SUMMARY_INSTRUCTIONS, TELNYX_SYSTEM_VOICE_DEFAULT
 
 
 class TelnyxAccountChange(models.Model):
@@ -59,7 +59,7 @@ class TelnyxAccountChange(models.Model):
             )) from None
 
         current = self.telnyx_account_sid or ''
-        if not current and self.telnyx_api_key == key:
+        if self.telnyx_api_key == key:
             current = target
         elif not current and self.telnyx_api_key:
             try:
@@ -68,16 +68,17 @@ class TelnyxAccountChange(models.Model):
                 # A revoked key must not prevent recovery using a replacement.
                 pass
         switching = target != current
-        local = self.env['connect.telnyx.number'].search([])
+        env = self.with_context(active_test=False).env
+        local = env['connect.telnyx.number'].search([])
         recordings = self.env['connect.recording']
         voicemails = self.env['connect.call']
         if switching:
             recordings = recordings.search([
-                ('telnyx_recording_id', '!=', False), ('media_url', '!=', False),
+                ('telnyx_recording_id', '!=', False),
                 ('recording_attachment', '=', False),
             ])
             voicemails = voicemails.search([
-                ('telnyx_voicemail_recording_id', '!=', False), ('voicemail_url', '!=', False),
+                ('telnyx_voicemail_recording_id', '!=', False), ('telnyx_voicemail_audio', '=', False),
             ])
         preview = {
             'current': current, 'target': target, 'switching': switching,
@@ -85,7 +86,12 @@ class TelnyxAccountChange(models.Model):
             'missing': sorted(set(local.mapped('phone_number')) - set(numbers)),
             'recordings': len(recordings),
             'voicemails': len(voicemails),
-            'domains': sorted(self.env['connect.telnyx.domain'].search([]).mapped('subdomain')),
+            'erase': {
+                name: env['connect.telnyx.' + name].search_count([])
+                for name in ('number', 'domain', 'exten', 'callflow', 'ai_assistant',
+                             'texml', 'whatsapp_template', 'whatsapp_sender', 'rcs_agent',
+                             'message_configuration', 'outgoing_callerid')
+            } if switching else {},
         }
         return preview, inventory, recordings, voicemails
 
@@ -109,15 +115,21 @@ class TelnyxAccountChange(models.Model):
             except Exception:
                 raise ValidationError(self.env._(
                     'Could not save recording %(number)s (%(kind)s). The account has not changed. '
-                    'Check the old account or explicitly skip the backup.',
+                    'Restore access to the audio in the old account before switching.',
                     number=rec.id, kind='voicemail' if voicemail else 'call',
                 )) from None
 
-    def _telnyx_reset_bindings(self, numbers, subdomains):
+    def _telnyx_reset_bindings(self):
         """Only change local bindings. Never revoke or delete old provider resources."""
         self.ensure_one()
         self.with_context(skip_protected_fields=True).write({
+            # Disable unlink hooks before removing anything. Drop the key as
+            # well so an unexpected sync cannot reach the old account.
+            'telnyx_auto_sync': False, 'telnyx_api_key': False,
+            'display_telnyx_api_key': False, 'telnyx_public_key': False,
             'telnyx_account_sid': False, 'telnyx_balance': False,
+            'telnyx_fetch_call_prices': False,
+            'telnyx_ai_summary_instructions': DEFAULT_AI_SUMMARY_INSTRUCTIONS,
             'telnyx_outbound_voice_profile_id': False, 'telnyx_outbound_destinations': False,
             'telnyx_messaging_profile_id': False, 'telnyx_tts_voices': False,
             'telnyx_system_voice': TELNYX_SYSTEM_VOICE_DEFAULT,
@@ -125,36 +137,41 @@ class TelnyxAccountChange(models.Model):
             'telnyx_ai_summary_insight_id': False, 'telnyx_ai_summary_group_id': False,
         })
         env = self.with_context(active_test=False, skip_telnyx_sync=True, skip_telnyx_ai_sync=True).env
-        env['connect.telnyx.texml'].search([]).write({'sid': False})
-        for domain in env['connect.telnyx.domain'].search([]):
-            domain.write({'sid': False, 'connection_username': False,
-                          'subdomain': subdomains[domain.subdomain]})
-        for user in env['connect.user'].search([]):
-            user._clear_telnyx_credentials(('sip', 'client'), revoke=False)
-        for assistant in env['connect.telnyx.ai_assistant'].search([]):
-            assistant.write({
-                'sid': False, 'version_id': False, 'last_sync_at': False,
-                'transfer_tool_sid': False, 'imported': False,
-                'tool_token': secrets.token_urlsafe(32),
-            })
-
-        # Preserve routing and message rules, including for numbers later ported back.
-        local = env['connect.telnyx.number'].search([])
-        local.write({'sid': False})
-        local.filtered(lambda rec: rec.phone_number not in numbers).write({'active': False})
-        callerids = env['connect.telnyx.outgoing_callerid'].search([])
-        callerids.filtered(lambda rec: rec.number not in numbers).unlink()
-        callerids.exists().write({'sid': False})
-        # Sender and agent records are provider mirrors. Keep editable template text as drafts.
-        env['connect.telnyx.whatsapp_sender'].search([]).unlink()
-        env['connect.telnyx.rcs_agent'].search([]).unlink()
-        env['connect.telnyx.whatsapp_template'].search([]).write({
-            'telnyx_id': False, 'template_id': False, 'waba_id': False,
-            'status': 'unsubmitted', 'rejection_reason': False, 'components': False,
+        users = env['connect.user'].search([])
+        for field in ('originate_provider', 'message_provider'):
+            users.filtered(lambda user: user[field] == 'telnyx').write({field: False})
+        bindings = {
+            'telnyx_client_enabled': False, 'telnyx_sip_enabled': False,
+            'telnyx_client_credential_sid': False, 'telnyx_client_username': False,
+            'telnyx_sip_credential_sid': False, 'telnyx_sip_username': False,
+            'telnyx_sip_password': False, 'telnyx_domain': False,
+            'telnyx_fallback_assistant': False, 'telnyx_unavailable_action': False,
+            'telnyx_whatsapp_sender_id': False, 'telnyx_outgoing_callerid': False,
+            'telnyx_exten': False,
+        }
+        configured = users.filtered(lambda user: any(user[field] for field in bindings))
+        configured.write({
+            **bindings,
+            'telnyx_sip_priority': '2', 'telnyx_client_priority': '1',
+            'telnyx_sip_ring_timeout': 30, 'telnyx_client_ring_timeout': 10,
         })
 
+        # Rules restrict number/extension deletion. Unlink extensions while
+        # their destinations still exist, and domains before their applications.
+        for name in ('message_configuration', 'whatsapp_sender', 'whatsapp_template',
+                     'rcs_agent', 'number', 'outgoing_callerid', 'callflow_choice',
+                     'exten', 'user_callflow', 'ai_assistant', 'callflow', 'domain', 'texml'):
+            records = env['connect.telnyx.' + name].search([])
+            if name == 'domain':
+                records = records.with_context(force_delete=True)
+            records.unlink()
+
+        # Reinstall just the four stock applications, with fresh local IDs
+        # and no user edits or remote links. Sync runs after the new key is set.
+        convert_file(env, 'connect_telnyx', 'data/texml.xml', {}, mode='init')
+
     @api.model
-    def telnyx_change_account(self, api_key, public_key, preview=None, backup=True, subdomains=None):
+    def telnyx_change_account(self, api_key, public_key, preview=None, *, confirmed=False):
         self._check_telnyx_admin()
         # Do not inherit client-supplied sync bypass flags or active_test=False.
         settings = self.with_context({}, lang=self.env.lang).sudo().search([], limit=1)
@@ -166,24 +183,15 @@ class TelnyxAccountChange(models.Model):
         verified, inventory, recordings, voicemails = settings._telnyx_account_preview(key, public)
         if preview is None:
             return verified
-        if preview != verified or not isinstance(backup, bool):
+        if preview != verified:
             raise ValidationError(self.env._('Account details changed. Test the connection again.'))
+        if verified['switching'] and confirmed is not True:
+            raise ValidationError(self.env._('Check “R U sure” to erase the old Telnyx setup in Odoo.'))
 
-        domains = verified['domains']
-        names = domains if subdomains is None else subdomains
-        if (not isinstance(names, list) or len(names) != len(domains)
-                or any(not isinstance(n, str) or not n or any(c.isspace() for c in n) for n in names)
-                or len(set(names)) != len(names)):
-            raise ValidationError(self.env._('Choose a distinct SIP subdomain for each connection.'))
         with self.env.cr.savepoint():
             if verified['switching']:
-                if backup:
-                    settings._telnyx_save_recordings(recordings, voicemails)
-                else:
-                    # An expired link from the old account cannot be refreshed with the new key.
-                    recordings.with_context(skip_transcription=True).write({'media_url': False})
-                    voicemails.write({'voicemail_url': False})
-                settings._telnyx_reset_bindings(set(verified['numbers']), dict(zip(domains, names)))
+                settings._telnyx_save_recordings(recordings, voicemails)
+                settings._telnyx_reset_bindings()
             settings.with_context(skip_protected_fields=True).write({
                 'telnyx_api_key': key, 'display_telnyx_api_key': '*' * len(key),
                 'telnyx_public_key': public, 'telnyx_account_sid': verified['target'],
@@ -195,7 +203,7 @@ class TelnyxAccountChange(models.Model):
             except Exception:
                 raise ValidationError(self.env._(
                     'Telnyx sync failed. Odoo will keep its previous settings. Check voice, '
-                    'messaging and assistant permissions and SIP subdomain availability. '
+                    'messaging and application permissions. '
                     'Resources already created on the new account may remain there.'
                 )) from None
-        return {'saved': len(recordings) + len(voicemails) if backup else 0, 'warnings': warnings}
+        return {'saved': len(recordings) + len(voicemails), 'warnings': warnings}

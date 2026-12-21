@@ -135,7 +135,10 @@ class Number(models.Model):
     def _sync_numbers(self, numbers):
         client = self.env['connect.settings'].get_telnyx_client()
         for number in numbers:
-            rec = self.search([('sid', '=', number.id)])
+            rec = self.with_context(active_test=False).search([('sid', '=', number.id)])
+            if rec and not rec.active:
+                # Respect a manual archive. The provider still owns the number.
+                continue
             if not rec:
                 rec = self.with_context(active_test=False).search([
                     ('phone_number', '=', number.phone_number), ('sid', '=', False),

@@ -92,17 +92,31 @@ class TestAccountChange(TelnyxTestCommon):
     def test_failed_backup_stops_switch(self):
         self.download.return_value.iter_content.return_value = [b'cut']
         with self.assertRaisesRegex(ValidationError, 'Could not save recording'):
-            self.change(self.change())
+            self.change(self.change(), confirmed=True)
         self.assertEqual(self.settings.telnyx_api_key, 'old-test-key')
         self.assertEqual(self.domain.sid, 'connection-test')
         self.assertTrue(self.remote.media_url)
 
+    def test_voicemail_failure_rolls_back_call_recording_copy(self):
+        self.url.side_effect = lambda sid: '' if sid == 'archive-voicemail' else 'https://example.test/audio.wav'
+        with self.assertRaisesRegex(ValidationError, 'voicemail'):
+            self.change(self.change(), confirmed=True)
+        self.assertFalse(self.remote.recording_attachment)
+        self.assertTrue(self.remote.media_url)
+        self.assertTrue(self.voicemail.voicemail_url)
+        self.assertTrue(self.domain.exists())
+
     def test_sync_failure_restores_settings_and_audio(self):
+        self.settings.set_param('telnyx_auto_sync', True)
+        app = self.env.ref('connect_telnyx.number_route_call')
         with patch.object(type(self.settings), '_sync_telnyx_account', side_effect=ValueError(self.key)):
             with self.assertRaisesRegex(ValidationError, 'sync failed') as caught:
-                self.change(self.change())
+                self.change(self.change(), confirmed=True)
         self.assertNotIn(self.key, str(caught.exception))
         self.download.assert_called()
+        self.assertTrue(self.settings.telnyx_auto_sync)
+        self.assertEqual(self.env.ref('connect_telnyx.number_route_call'), app)
+        self.assertTrue(app.exists())
         self.assertEqual(self.settings.telnyx_account_sid, 'old')
         self.assertEqual(self.settings.telnyx_outbound_voice_profile_id, 'old-voice')
         self.assertEqual(self.domain.sid, 'connection-test')
@@ -133,49 +147,92 @@ class TestAccountChange(TelnyxTestCommon):
         self.assertFalse(ported.sid)
         self.assertEqual(ported.texml, self.domain.application)
 
-    def test_skip_backup_and_reset_assistant(self):
+    def test_switch_requires_explicit_confirmation(self):
+        preview = self.change()
+        for value in (False, None, 'true', 1):
+            with self.assertRaisesRegex(ValidationError, 'R U sure'):
+                self.change(preview, confirmed=value)
+        with self.assertRaisesRegex(ValidationError, 'R U sure'):
+            self.change(preview)
+        self.url.assert_not_called()
+        self.assertTrue(self.domain.exists())
+        self.assertEqual(self.settings.telnyx_api_key, 'old-test-key')
+
+    def test_changed_setup_invalidates_confirmation(self):
+        preview = self.change()
+        self.env['connect.telnyx.callflow'].create({'name': 'After preview'})
+        with self.assertRaisesRegex(ValidationError, 'Test the connection again'):
+            self.change(preview, confirmed=True)
+        self.url.assert_not_called()
+        self.assertTrue(self.domain.exists())
+
+    def test_manual_archive_is_not_duplicated_by_sync(self):
+        numbers = self.env['connect.telnyx.number'].with_context(active_test=False)
+        archived = numbers.create({'phone_number': self.inventory[0].phone_number,
+                                   'sid': 'new-id', 'active': False})
+        numbers._sync_numbers(self.inventory)
+        self.assertEqual(numbers.search([('sid', '=', 'new-id')]), archived)
+        self.assertFalse(archived.active)
+
+    def test_switch_erases_only_account_setup_and_syncs_from_scratch(self):
+        user = self._create_web_phone_user(
+            'switch-phone', telnyx_client_credential_sid='old-user',
+            telnyx_sip_enabled=True, telnyx_sip_credential_sid='old-sip',
+            telnyx_sip_username='old-sip-user', telnyx_sip_password='old-password',
+            originate_provider='telnyx', message_provider='telnyx')
+        extension = self.env['connect.telnyx.exten'].create({
+            'model': 'connect.user', 'res_id': user.id, 'number': '998765',
+        })
+        flow = self.env['connect.telnyx.callflow'].create({'name': 'Old flow'})
+        choice = self.env['connect.telnyx.callflow_choice'].create({
+            'callflow': flow.id, 'exten': extension.id, 'choice_digits': '1',
+        })
         assistant = self.env['connect.telnyx.ai_assistant'].with_context(
             skip_telnyx_ai_sync=True).create({
                 'name': 'Switch Test', 'instructions': 'Take messages', 'sid': 'old-assistant',
+                'manager': user.id, 'record_calls': True, 'receptionist_mode': 'personal',
             })
-        token = assistant.tool_token
-        with patch.object(type(self.settings), '_sync_telnyx_account', return_value=[]):
-            result = self.change(self.change(), backup=False)
-        self.assertEqual(result['saved'], 0)
-        self.assertFalse(self.voicemail.voicemail_url)
-        self.assertFalse(self.remote.media_url)
-        self.assertTrue(self.remote.exists())
-        self.url.assert_not_called()
-        self.assertFalse(assistant.sid)
-        self.assertNotEqual(assistant.tool_token, token)
-        self.assertEqual(assistant.instructions, 'Take messages')
-
-    def test_switch_rebuilds_phones_and_restores_matching_routes(self):
-        user = self._create_web_phone_user('switch-phone', telnyx_client_credential_sid='old-user')
+        user.write({'telnyx_unavailable_action': 'ai_assistant', 'telnyx_fallback_assistant': assistant.id})
+        self.voicemail.write({'telnyx_ai_assistant': assistant.id, 'telnyx_salesperson_flow': flow.id})
+        message = self.env['connect.message'].create({
+            'from_number': '+15550000001', 'to_number': '+15550000004', 'body': 'Keep me',
+            'status': 'received',
+        })
+        existing = self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'telnyx_recording_id': 'already-local', 'recording_attachment': base64.b64encode(b'LOCAL'),
+        })
+        sender = self.env['connect.telnyx.whatsapp_sender'].create({'number': '+15550000001'})
+        template = self.env['connect.telnyx.whatsapp_template'].create({
+            'name': 'switch_sample', 'body': 'Sample', 'telnyx_id': 'old-template',
+        })
+        agent = self.env['connect.telnyx.rcs_agent'].create({'agent_id': 'old-agent'})
+        callerid = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+15550000002', 'friendly_name': 'Old', 'is_default': True,
+        })
+        user.write({'telnyx_outgoing_callerid': callerid.id, 'telnyx_whatsapp_sender_id': sender.id})
+        app = self.domain.application
         numbers = self.env['connect.telnyx.number']
         matched, missing = numbers.create([{
             'phone_number': '+1555000000' + digit, 'sid': 'old-' + digit,
             'destination': 'user', 'user': user.id,
         } for digit in ('1', '2')])
+        missing.active = False
+        rule = self.env['connect.telnyx.message_configuration'].create({'number': matched.id})
         self.settings.set_param('telnyx_auto_sync', True)
         self.client.messaging_profiles.create.return_value.data.id = 'new-msg'
         self.client.texml_applications.create.return_value.data.id = 'new-app'
-        self.client.credential_connections.create.return_value.data.id = 'new-connection'
-        self.client.telephony_credentials.create.side_effect = lambda **kw: SimpleNamespace(
-            data=SimpleNamespace(id='new-' + kw['name'], sip_username='sip-' + kw['name'],
-                                 sip_password='fake'))
         self.request.side_effect = lambda method, path, **kw: {
             'whoami': {'data': {'organization_id': 'new'}},
             'outbound_voice_profiles': {'data': [{'id': 'new-voice'}]},
             'outbound_voice_profiles/new-voice': {'data': {'whitelisted_destinations': ['US']}},
         }[path]
-        for model in ('ai_assistant', 'whatsapp_sender', 'whatsapp_template', 'rcs_agent'):
+        for model in ('whatsapp_sender', 'whatsapp_template', 'rcs_agent'):
             self._mock(patch.object(type(self.env['connect.telnyx.' + model]), 'sync'))
         self._mock(patch.object(type(self.settings), '_sync_telnyx_tts_voices', side_effect=ValueError()))
         preview = self.change()
         self.assertIn(missing.phone_number, preview['missing'])
-        domains = ['new-' + domain for domain in preview['domains']]
-        result = self.change(preview, subdomains=domains)
+        self.assertGreaterEqual(preview['erase']['number'], 2)
+        result = self.change(preview, confirmed=True)
         self.assertIn('Voice catalog', result['warnings'])
         self.assertEqual(result['saved'], preview['recordings'] + preview['voicemails'])
         self.assertEqual(base64.b64decode(self.voicemail.telnyx_voicemail_audio), b'AUDIO')
@@ -185,18 +242,32 @@ class TestAccountChange(TelnyxTestCommon):
         self.assertFalse(self.remote.media_url)
         self.assertEqual(self.settings.telnyx_outbound_voice_profile_id, 'new-voice')
         self.assertEqual(self.settings.telnyx_messaging_profile_id, 'new-msg')
-        self.assertEqual(self.domain.subdomain, 'new-test-connect')
-        self.assertEqual(self.domain.sid, 'new-connection')
-        self.assertEqual(user.telnyx_client_credential_sid, 'new-odoo-client-%s' % user.id)
+        self.assertFalse(self.settings.telnyx_auto_sync)
+        self.assertEqual(self.settings.telnyx_account_sid, 'new')
+        self.assertEqual(base64.b64decode(existing.recording_attachment), b'LOCAL')
+        self.assertEqual(message.body, 'Keep me')
+        self.assertTrue(self.voicemail.exists())
+        self.assertFalse(self.voicemail.telnyx_ai_assistant)
+        self.assertFalse(self.voicemail.telnyx_salesperson_flow)
+        for record in (self.domain, app, extension, choice, flow, assistant, sender, template,
+                       agent, callerid, matched, missing, rule):
+            self.assertFalse(record.exists(), record._name)
+        self.assertTrue(user.exists())
+        for field in ('telnyx_domain', 'telnyx_exten', 'telnyx_sip_enabled', 'telnyx_client_enabled',
+                      'telnyx_sip_password', 'telnyx_client_credential_sid', 'telnyx_fallback_assistant',
+                      'telnyx_unavailable_action', 'telnyx_outgoing_callerid', 'telnyx_whatsapp_sender_id',
+                      'originate_provider', 'message_provider'):
+            self.assertFalse(user[field], field)
+        self.assertFalse(self.env['connect.telnyx.user_callflow'].search([('user', '=', user.id)]))
+        self.assertEqual(self.env.ref('connect_telnyx.number_route_call').sid, 'new-app')
+        self.assertEqual(self.env['connect.telnyx.texml'].search_count([]), 4)
+        new = numbers.search([])
+        self.assertEqual(new.sid, 'new-id')
+        self.assertFalse(new.destination)
+        self.assertFalse(new.user)
+        self.assertTrue(self.env['connect.telnyx.outgoing_callerid'].search([]).is_default)
         self.client.telephony_credentials.delete.assert_not_called()
         self.client.credential_connections.delete.assert_not_called()
-        self.assertEqual(matched.sid, 'new-id')
-        self.assertEqual(matched.user, user)
-        self.assertFalse(missing.active)
-        self.assertFalse(missing.sid)
-        self.inventory.append(SimpleNamespace(id='ported', phone_number=missing.phone_number,
-                                              customer_reference=''))
-        numbers.sync()
-        self.assertTrue(missing.active)
-        self.assertEqual(missing.sid, 'ported')
-        self.assertEqual(missing.user, user)
+        self.client.credential_connections.create.assert_not_called()
+        self.client.texml_applications.delete.assert_not_called()
+        self.assertTrue(all(call.args[0] == 'GET' for call in self.request.call_args_list))

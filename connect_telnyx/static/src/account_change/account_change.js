@@ -15,8 +15,8 @@ export class TelnyxAccountChange extends Component {
         this.orm = useService("orm");
         this.action = useService("action");
         this.state = useState({
-            key: "", publicKey: "", preview: null, backup: true, busy: false,
-            error: "", result: null, subdomains: [],
+            key: "", publicKey: "", preview: null, confirmed: false, busy: false,
+            error: "", result: null,
         });
         // Reading and then replacing the reactive dialogData.close in setup
         // would make the dialog subscribe to (and recreate) itself.
@@ -29,7 +29,7 @@ export class TelnyxAccountChange extends Component {
 
     async submit() {
         const state = this.state;
-        if (state.busy) {
+        if (state.busy || (state.preview?.switching && !state.confirmed)) {
             return;
         }
         state.busy = true;
@@ -37,17 +37,19 @@ export class TelnyxAccountChange extends Component {
         try {
             const args = [state.key, state.publicKey];
             if (state.preview) {
-                args.push(state.preview, state.backup, state.subdomains);
+                args.push(state.preview);
             }
-            const data = await this.orm.call("connect.settings", "telnyx_change_account", args);
+            const data = await this.orm.call("connect.settings", "telnyx_change_account", args, {
+                confirmed: state.confirmed,
+            });
             if (state.preview) {
                 state.key = state.publicKey = "";
                 state.result = data;
             } else {
-                state.subdomains = [...data.domains];
                 state.preview = data;
             }
         } catch (error) {
+            state.confirmed = false;
             state.error = error.data?.name === "odoo.exceptions.ValidationError"
                 ? error.data.message
                 : _t("Could not confirm the result. Refresh Telnyx Settings before retrying.");
@@ -58,7 +60,7 @@ export class TelnyxAccountChange extends Component {
 
     back() {
         this.state.preview = null;
-        this.state.backup = true;
+        this.state.confirmed = false;
         this.state.error = "";
     }
 

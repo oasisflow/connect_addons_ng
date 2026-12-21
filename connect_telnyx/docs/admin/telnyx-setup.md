@@ -23,19 +23,23 @@ Enter both new keys and select **Test Connection**. This reads the account ID
 and phone numbers and checks the public key format. Check the first signed
 webhook after switching to confirm the key belongs to this account.
 
-Review the numbers and SIP subdomains. Use a free subdomain if the old
-account still holds the name. Matching numbers retain their routes. Missing
-numbers are archived with their routes and lose their outgoing caller IDs.
-Sync restores their routes if the numbers are later ported to this account.
 For the same account, **Update Keys and Sync** skips the reset.
 
-For a different account, keep the recording backup selected to copy remote
-call recordings and voicemails into Odoo under the existing recording and
-call access rules. Skipping this step
-disables playback for those recordings. Schedule **Switch and Sync** outside
-active calls. It rebuilds account connections, profiles, phone credentials
-and assistant links. Refresh browser phones and reconfigure SIP devices.
-Review any sync warnings. Old Telnyx resources remain in place.
+For a different account, schedule the switch outside active calls. Review
+the counts, check **R U sure** and select **Switch and Sync**. Odoo first
+saves remote recordings and voicemails under the existing access rules.
+The switch stops if any copy fails. Calls, messages, recordings, voicemails
+and Connect users remain in Odoo.
+
+The wizard turns off **Auto Sync** and clears the old setup from Odoo,
+including archived numbers, caller IDs, domains, extensions, call flows,
+AI assistants, custom TeXML apps, messaging rules, senders, agents and
+templates. It clears Telnyx assignments and credentials on users.
+The old Telnyx account stays unchanged.
+
+Odoo restores the standard TeXML apps and syncs the new account once.
+Review any warnings. Even matching numbers need new routes. Enable
+**Auto Sync** in Settings when ready to configure domains and phones.
 
 If backup or required sync fails, Odoo rolls back the change. Resources
 already created in the new Telnyx account may need cleanup before a retry.
