@@ -26,7 +26,7 @@ webhook after switching to confirm the key belongs to this account.
 For the same account, **Update Keys and Sync** skips the reset.
 
 For a different account, schedule the switch outside active calls. Review
-the counts, check **R U sure** and select **Switch and Sync**. Odoo first
+the counts, check **Are you sure?** and select **Switch and Sync**. Odoo first
 saves remote recordings and voicemails under the existing access rules.
 The switch stops if any copy fails. Calls, messages, recordings, voicemails
 and Connect users remain in Odoo.

@@ -150,9 +150,9 @@ class TestAccountChange(TelnyxTestCommon):
     def test_switch_requires_explicit_confirmation(self):
         preview = self.change()
         for value in (False, None, 'true', 1):
-            with self.assertRaisesRegex(ValidationError, 'R U sure'):
+            with self.assertRaisesRegex(ValidationError, r'Are you sure\?'):
                 self.change(preview, confirmed=value)
-        with self.assertRaisesRegex(ValidationError, 'R U sure'):
+        with self.assertRaisesRegex(ValidationError, r'Are you sure\?'):
             self.change(preview)
         self.url.assert_not_called()
         self.assertTrue(self.domain.exists())

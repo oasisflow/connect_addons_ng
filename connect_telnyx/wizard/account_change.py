@@ -199,7 +199,7 @@ class TelnyxAccountChange(models.Model):
         if preview != verified:
             raise ValidationError(self.env._('Account details changed. Test the connection again.'))
         if verified['switching'] and confirmed is not True:
-            raise ValidationError(self.env._('Check “R U sure” to erase the old Telnyx setup in Odoo.'))
+            raise ValidationError(self.env._('Select “Are you sure?” to confirm erasing the old Telnyx setup from Odoo.'))
 
         with _account_savepoint(self.env):
             if verified['switching']:

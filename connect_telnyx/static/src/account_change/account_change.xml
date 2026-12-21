@@ -56,7 +56,7 @@
                         <input id="telnyx_confirm_erase" class="form-check-input" type="checkbox"
                                t-model="state.confirmed" t-att-disabled="state.busy"/>
                         <label class="form-check-label" for="telnyx_confirm_erase">
-                            <strong>R U sure</strong> — I understand that the old Telnyx setup will be erased from Odoo.
+                            <strong>Are you sure?</strong> I understand that the old Telnyx setup will be erased from Odoo.
                         </label>
                     </div>
                 </t>
