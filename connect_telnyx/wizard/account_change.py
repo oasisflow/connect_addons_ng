@@ -1,4 +1,5 @@
 import base64
+from contextlib import contextmanager
 from urllib.parse import urlsplit
 
 from telnyx import Telnyx
@@ -8,6 +9,18 @@ from odoo.exceptions import AccessError, ValidationError
 from odoo.tools.convert import convert_file
 
 from ..models.settings import DEFAULT_AI_SUMMARY_INSTRUCTIONS, TELNYX_SYSTEM_VOICE_DEFAULT
+
+
+@contextmanager
+def _account_savepoint(env):
+    try:
+        with env.cr.savepoint():
+            yield
+    except Exception:
+        # Reinstalling the standard TeXML apps caches their new XML ID
+        # mappings outside the ORM record cache restored by the savepoint.
+        env.registry.clear_cache()
+        raise
 
 
 class TelnyxAccountChange(models.Model):
@@ -188,7 +201,7 @@ class TelnyxAccountChange(models.Model):
         if verified['switching'] and confirmed is not True:
             raise ValidationError(self.env._('Check “R U sure” to erase the old Telnyx setup in Odoo.'))
 
-        with self.env.cr.savepoint():
+        with _account_savepoint(self.env):
             if verified['switching']:
                 settings._telnyx_save_recordings(recordings, voicemails)
                 settings._telnyx_reset_bindings()
