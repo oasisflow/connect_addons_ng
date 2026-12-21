@@ -4,13 +4,19 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 19.0.1.4.9
+- **Version:** 19.0.1.4.15
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `nacl` (PyNaCl)
 - **Application:** False
 - **License:** Other proprietary
 
 ## Overview
+
+Connect administrators can preview and confirm an account change from
+Telnyx Settings. The wizard rechecks the account and inventory, offers to
+save provider-only audio, retains number routes by E.164 and rebuilds
+provider links on account changes. Key rotation skips the reset.
+See [account setup](../connect_telnyx/docs/admin/telnyx-setup.md).
 
 The `connect_telnyx` module extends the core `connect` module with
 Telnyx-specific functionality, structurally mirroring `connect_twilio`

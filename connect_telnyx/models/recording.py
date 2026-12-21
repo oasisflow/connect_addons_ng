@@ -53,6 +53,19 @@ class Recording(models.Model):
         media_url = urls.get('mp3') or urls.get('wav')
         if not media_url:
             return self
+        recording_id = recording.get('id') or ''
+        extension = 'mp3' if urls.get('mp3') else 'wav'
+        self._telnyx_store_audio(media_url, recording_id, extension, {
+            'telnyx_recording_id': recording_id,
+            'duration': int(recording.get('duration_millis') or 0) // 1000,
+        })
+        return self
+
+    def _telnyx_store_audio(self, media_url, recording_id, extension, extra=None):
+        """Download a provider-issued URL into this recording's protected attachment."""
+        self.ensure_one()
+        if not media_url or not media_url.startswith('https://'):
+            raise ValueError('Missing secure Telnyx recording URL.')
         response = requests.get(media_url, stream=True, timeout=30)
         response.raise_for_status()
         content_length = int(response.headers.get('Content-Length') or 0)
@@ -66,20 +79,17 @@ class Recording(models.Model):
             if len(audio) > MAX_AI_RECORDING_BYTES:
                 raise ValueError(
                     'Telnyx AI recording exceeds the download limit.')
-        recording_id = recording.get('id') or ''
-        extension = 'mp3' if urls.get('mp3') else 'wav'
+        if not audio or (content_length and len(audio) != content_length):
+            raise ValueError('Incomplete Telnyx recording.')
         self.with_context(
             skip_transcription=True, tracking_disable=True,
         ).write({
-            'telnyx_recording_id': recording_id,
+            **(extra or {}),
             'recording_attachment': base64.b64encode(bytes(audio)),
             'recording_filename': '{}.{}'.format(
                 recording_id or self.sid or 'telnyx-ai', extension),
-            'duration': int(
-                recording.get('duration_millis') or 0) // 1000,
             'media_url': False,
         })
-        return self
 
     def _telnyx_refreshes_link(self):
         """True when the audio stays at Telnyx behind a short-lived link."""

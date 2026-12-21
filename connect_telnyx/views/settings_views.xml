@@ -28,6 +28,9 @@
                                            help="The TeXML Account SID (your Telnyx account ID) from Mission Control. Required for click-to-call."/>
                                     <button colspan="2" name="telnyx_sync" type="object"
                                             string="SYNC TELNYX ACCOUNT" class="btn btn-primary"/>
+                                    <button colspan="2" name="action_change_telnyx_account" type="object"
+                                            groups="connect.group_admin" string="Change Telnyx Account"
+                                            class="btn btn-secondary" icon="fa-exchange"/>
                                 </group>
                                 <group string="Balance">
                                     <field name="telnyx_balance" string="Current Balance" readonly="1"/>

@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_telnyx.AccountChange">
+        <Dialog title.translate="Change Telnyx Account" size="'md'">
+            <t t-set="p" t-value="state.preview"/>
+            <t t-if="state.result">
+                <h4>Telnyx account updated</h4>
+                <p>Connected to <strong t-esc="p.target"/>. Saved <t t-esc="state.result.saved"/> recordings in Odoo.</p>
+                <p t-if="p.switching">Refresh browser phones and update the credentials on SIP phones.</p>
+                <div t-if="state.result.warnings.length" class="alert alert-warning">
+                    Review these items in Telnyx Settings
+                    <ul class="mb-0">
+                        <li t-foreach="state.result.warnings" t-as="warning" t-key="warning" t-esc="warning"/>
+                    </ul>
+                </div>
+                <p>Confirm the public key by checking the next signed Telnyx webhook.</p>
+            </t>
+            <t t-elif="!p">
+                <p>Enter the keys from Telnyx Mission Control. Testing the connection leaves your current account unchanged.</p>
+                <label for="telnyx_candidate_key" class="form-label">API Key</label>
+                <input id="telnyx_candidate_key" class="form-control mb-3" type="password"
+                       autocomplete="new-password" t-model="state.key" t-att-disabled="state.busy"/>
+                <label for="telnyx_candidate_public" class="form-label">Public Key</label>
+                <input id="telnyx_candidate_public" class="form-control mb-2" type="text"
+                       autocomplete="off" spellcheck="false" t-model="state.publicKey" t-att-disabled="state.busy"/>
+            </t>
+            <t t-else="">
+                <div class="alert alert-success">API access verified. Public key format is valid. Webhook verification is pending.</div>
+                <dl class="row mb-2">
+                    <dt class="col-4">Current account</dt><dd class="col-8 text-break" t-esc="p.current || 'Unknown'"/>
+                    <dt class="col-4">New account</dt><dd class="col-8 text-break" t-esc="p.target"/>
+                    <dt class="col-4">Phone numbers</dt><dd class="col-8" t-esc="p.numbers.length"/>
+                </dl>
+                <t t-if="p.switching">
+                    <p>Odoo will rebuild voice and messaging profiles, phone credentials, routing applications and AI assistant links on the new account. This may update existing Telnyx webhooks there.</p>
+                    <p>Call history and local routing rules stay in Odoo. Resources on the old account are left untouched.</p>
+                    <p t-if="p.domains.length">Choose a new SIP subdomain if the old account still uses this name.</p>
+                    <t t-foreach="p.domains" t-as="domain" t-key="domain">
+                        <label class="form-label" t-att-for="'new_subdomain_' + domain_index">
+                            SIP subdomain for <t t-esc="domain"/>
+                        </label>
+                        <input class="form-control mb-2" t-att-id="'new_subdomain_' + domain_index"
+                               t-model="state.subdomains[domain_index]" t-att-disabled="state.busy"/>
+                    </t>
+                    <div t-if="p.missing.length" class="alert alert-warning text-break">
+                        These numbers will be archived because they are missing from the new account.
+                        <strong t-esc="p.missing.join(', ')"/>
+                    </div>
+                    <div t-if="p.recordings" class="form-check">
+                        <input id="telnyx_archive_audio" class="form-check-input" type="checkbox"
+                               t-model="state.backup" t-att-disabled="state.busy"/>
+                        <label class="form-check-label" for="telnyx_archive_audio">
+                            Save <t t-esc="p.recordings"/> recordings from the old account in Odoo before switching
+                        </label>
+                        <p t-if="!state.backup" class="text-danger mt-2">These recordings will lose playback in Odoo.</p>
+                    </div>
+                </t>
+                <p t-else="">Same account detected. Odoo will update the keys and sync without resetting profiles or credentials.</p>
+            </t>
+            <div t-if="state.error" role="alert" class="alert alert-danger mt-3 mb-0" t-esc="state.error"/>
+            <t t-set-slot="footer">
+                <button t-if="state.result" class="btn btn-primary" t-on-click="finish">Done</button>
+                <t t-else="">
+                    <button class="btn btn-primary" t-on-click="submit"
+                            t-att-disabled="state.busy || !state.key.trim() || !state.publicKey.trim()">
+                        <t t-if="state.busy"><i class="fa fa-spinner fa-spin me-1"/>Working…</t>
+                        <t t-elif="!state.preview">Test Connection</t>
+                        <t t-elif="state.preview.switching">Switch and Sync</t>
+                        <t t-else="">Update Keys and Sync</t>
+                    </button>
+                    <button t-if="state.preview" class="btn btn-secondary" t-on-click="back" t-att-disabled="state.busy">Back</button>
+                    <button class="btn btn-secondary" t-on-click="props.close" t-att-disabled="state.busy">Cancel</button>
+                </t>
+            </t>
+        </Dialog>
+    </t>
+</templates>

@@ -16,6 +16,29 @@ Open **Connect > Telnyx > Configuration > Settings** and save the API key
 and public key. Clearing **API Key** and saving removes the stored credential.
 To disable the key on the provider account, revoke it in the Telnyx portal.
 
+### Change Telnyx Account
+
+As a Connect administrator, open **Change Telnyx Account** in Settings.
+Enter both new keys and select **Test Connection**. This reads the account ID
+and phone numbers and checks the public key format. Check the first signed
+webhook after switching to confirm the key belongs to this account.
+
+Review the numbers and SIP subdomains. Use a free subdomain if the old
+account still holds the name. Matching numbers retain their routes. Missing
+numbers are archived with their routes and lose their outgoing caller IDs.
+Sync restores their routes if the numbers are later ported to this account.
+For the same account, **Update Keys and Sync** skips the reset.
+
+For a different account, keep the recording backup selected to copy remote
+audio into the existing restricted Odoo recordings. Skipping this step
+disables playback for those recordings. Schedule **Switch and Sync** outside
+active calls. It rebuilds account connections, profiles, phone credentials
+and assistant links. Refresh browser phones and reconfigure SIP devices.
+Review any sync warnings. Old Telnyx resources remain in place.
+
+If backup or required sync fails, Odoo rolls back the change. Resources
+already created in the new Telnyx account may need cleanup before a retry.
+
 ## Route callers to their assigned salesperson
 
 Open **Connect > Telnyx > Call Flows** and check **Route to Salesperson** on the
